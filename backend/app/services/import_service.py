@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime
+import re
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, func, select
@@ -24,6 +25,17 @@ REQUIRED_FIELDS = [
     "candidate_name",
     "candidate_org_title",
 ]
+
+ABILITY_FIELD_MAP = {
+    "prof": ("prof_qual", "prof_quant"),
+    "comp": ("comp_qual", "comp_quant"),
+    "innov": ("innov_qual", "innov_quant"),
+    "manage": ("manage_qual", "manage_quant"),
+    "title": ("title_qual", "title_quant"),
+    "exp": ("exp_qual", "exp_quant"),
+}
+
+SCORE_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 
 def _build_snapshot(
@@ -52,6 +64,119 @@ def _build_snapshot(
 
 def _validate_required_fields(normalized_data: dict[str, str]) -> list[str]:
     return [field for field in REQUIRED_FIELDS if not normalized_data.get(field)]
+
+
+def _unique_preserve_order(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _parse_quantitative_score(value: str | None) -> float | None:
+    text = normalize_text(value)
+    if not text or not SCORE_RE.match(text):
+        return None
+    return float(text)
+
+
+def _build_ability_summary(records: list[RecommendationRecord], qual_field: str, quant_field: str) -> dict:
+    qualitative_items: list[dict[str, str]] = []
+    quantitative_items: list[dict[str, str | float]] = []
+    quantitative_scores: list[float] = []
+
+    for record in records:
+        qualitative_text = normalize_text(getattr(record, qual_field))
+        if qualitative_text:
+            qualitative_items.append(
+                {
+                    "recommender_name": record.recommender_name,
+                    "recommender_org_title": record.recommender_org_title,
+                    "text": qualitative_text,
+                }
+            )
+
+        quantitative_score = _parse_quantitative_score(getattr(record, quant_field))
+        if quantitative_score is not None:
+            quantitative_scores.append(quantitative_score)
+            quantitative_items.append(
+                {
+                    "recommender_name": record.recommender_name,
+                    "recommender_org_title": record.recommender_org_title,
+                    "score": quantitative_score,
+                }
+            )
+
+    average = round(sum(quantitative_scores) / len(quantitative_scores), 1) if quantitative_scores else None
+    return {
+        "qualitative": {
+            "filled_count": len(qualitative_items),
+            "items": qualitative_items,
+        },
+        "quantitative": {
+            "average": average,
+            "score_count": len(quantitative_items),
+            "items": quantitative_items,
+        },
+    }
+
+
+def _aggregate_candidate_summaries(
+    records: list[RecommendationRecord],
+    *,
+    recommender_name: str | None = None,
+) -> list[dict]:
+    grouped_records: dict[tuple[str, str], list[RecommendationRecord]] = {}
+    name_to_orgs: dict[str, list[str]] = {}
+
+    for record in records:
+        group_key = (record.candidate_name, record.candidate_org_title)
+        grouped_records.setdefault(group_key, []).append(record)
+        name_to_orgs.setdefault(record.candidate_name, []).append(record.candidate_org_title)
+
+    recommender_filter = normalize_text(recommender_name).lower()
+    summaries: list[dict] = []
+
+    for (candidate_name, candidate_org_title), group in grouped_records.items():
+        if recommender_filter:
+            matched = any(recommender_filter in record.recommender_name.lower() for record in group)
+            if not matched:
+                continue
+
+        recommenders = _unique_preserve_order(
+            [f"{record.recommender_name}\t{record.recommender_org_title}" for record in group]
+        )
+        recommender_items = [
+            {
+                "name": value.split("\t", 1)[0],
+                "org_title": value.split("\t", 1)[1],
+            }
+            for value in recommenders
+        ]
+        same_name_org_titles = _unique_preserve_order(name_to_orgs.get(candidate_name, []))
+        latest_record = max(group, key=lambda item: item.id)
+
+        summary = {
+            "candidate_name": candidate_name,
+            "candidate_org_title": candidate_org_title,
+            "reserve_categories": _unique_preserve_order([record.reserve_category for record in group]),
+            "recommender_count": len(recommender_items),
+            "recommenders": recommender_items,
+            "same_name_conflict": len(same_name_org_titles) > 1,
+            "same_name_org_titles": same_name_org_titles,
+            "latest_record_id": latest_record.id,
+            "latest_created_at": latest_record.created_at,
+        }
+        for ability_key, (qual_field, quant_field) in ABILITY_FIELD_MAP.items():
+            summary[ability_key] = _build_ability_summary(group, qual_field, quant_field)
+        summaries.append(summary)
+
+    summaries.sort(key=lambda item: item["latest_record_id"], reverse=True)
+    return summaries
 
 
 def import_excel_file(db: Session, *, file_name: str, file_bytes: bytes, uploader: str | None = None) -> UploadBatch:
@@ -323,6 +448,57 @@ def get_recommendation_stats(db: Session) -> dict[str, int]:
     unique_candidates = db.scalar(select(func.count(func.distinct(RecommendationRecord.candidate_name)))) or 0
     unique_recommenders = db.scalar(select(func.count(func.distinct(RecommendationRecord.recommender_name)))) or 0
     
+    return {
+        "unique_candidates": unique_candidates,
+        "unique_recommenders": unique_recommenders,
+        "metric_3": 0,
+        "metric_4": 0,
+    }
+
+
+def list_candidate_summaries(
+    db: Session,
+    *,
+    candidate_name: str | None = None,
+    recommender_name: str | None = None,
+    skip: int = 0,
+    limit: int = 20,
+) -> tuple[list[dict], int]:
+    statement = select(RecommendationRecord).order_by(RecommendationRecord.id.desc())
+    if candidate_name:
+        statement = statement.where(RecommendationRecord.candidate_name.contains(candidate_name.strip()))
+
+    records = db.scalars(statement).all()
+    summaries = _aggregate_candidate_summaries(records, recommender_name=recommender_name)
+    total = len(summaries)
+    return summaries[skip : skip + limit], total
+
+
+def list_candidate_summaries_for_export(
+    db: Session,
+    *,
+    candidate_name: str | None = None,
+    recommender_name: str | None = None,
+) -> list[dict]:
+    statement = select(RecommendationRecord).order_by(RecommendationRecord.id.desc())
+    if candidate_name:
+        statement = statement.where(RecommendationRecord.candidate_name.contains(candidate_name.strip()))
+
+    records = db.scalars(statement).all()
+    return _aggregate_candidate_summaries(records, recommender_name=recommender_name)
+
+
+def get_candidate_summary_stats(db: Session) -> dict[str, int]:
+    rows = db.execute(
+        select(
+            RecommendationRecord.candidate_name,
+            RecommendationRecord.candidate_org_title,
+            RecommendationRecord.recommender_name,
+            RecommendationRecord.recommender_org_title,
+        )
+    ).all()
+    unique_candidates = len({(row[0], row[1]) for row in rows})
+    unique_recommenders = len({(row[2], row[3]) for row in rows})
     return {
         "unique_candidates": unique_candidates,
         "unique_recommenders": unique_recommenders,

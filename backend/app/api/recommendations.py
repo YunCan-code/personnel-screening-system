@@ -6,11 +6,21 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
-from app.schemas.recommendation import RecommendationDetail, RecommendationListResponse, RecommendationStatsResponse
-from app.services.export_service import build_export_workbook
+from app.schemas.recommendation import (
+    CandidateSummary,
+    CandidateSummaryListResponse,
+    CandidateSummaryStatsResponse,
+    RecommendationDetail,
+    RecommendationListResponse,
+    RecommendationStatsResponse,
+)
+from app.services.export_service import build_candidate_summary_export_workbook, build_export_workbook
 from app.services.import_service import (
+    get_candidate_summary_stats,
     get_recommendation_detail,
     get_recommendation_stats,
+    list_candidate_summaries,
+    list_candidate_summaries_for_export,
     list_recommendations,
     list_recommendations_for_export,
 )
@@ -48,12 +58,48 @@ def get_stats(db: Session = Depends(get_db)) -> RecommendationStatsResponse:
     return RecommendationStatsResponse(**stats)
 
 
-@router.get("/{record_id}", response_model=RecommendationDetail)
-def get_recommendation(record_id: int, db: Session = Depends(get_db)) -> RecommendationDetail:
-    record = get_recommendation_detail(db, record_id)
-    if not record:
-        raise HTTPException(status_code=404, detail="记录不存在")
-    return RecommendationDetail.model_validate(record)
+@router.get("/candidate-summaries", response_model=CandidateSummaryListResponse)
+def get_candidate_summaries(
+    candidate_name: str | None = Query(default=None),
+    recommender_name: str | None = Query(default=None),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> CandidateSummaryListResponse:
+    items, total = list_candidate_summaries(
+        db,
+        candidate_name=candidate_name,
+        recommender_name=recommender_name,
+        skip=skip,
+        limit=limit,
+    )
+    return CandidateSummaryListResponse(items=items, total=total)
+
+
+@router.get("/candidate-summaries/stats", response_model=CandidateSummaryStatsResponse)
+def get_candidate_summaries_stats(db: Session = Depends(get_db)) -> CandidateSummaryStatsResponse:
+    stats = get_candidate_summary_stats(db)
+    return CandidateSummaryStatsResponse(**stats)
+
+
+@router.get("/candidate-summaries/export")
+def export_candidate_summaries(
+    candidate_name: str | None = Query(default=None),
+    recommender_name: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    items = list_candidate_summaries_for_export(
+        db,
+        candidate_name=candidate_name,
+        recommender_name=recommender_name,
+    )
+    content = build_candidate_summary_export_workbook([CandidateSummary.model_validate(item) for item in items])
+    headers = {"Content-Disposition": 'attachment; filename="candidate_summaries_export.xlsx"'}
+    return StreamingResponse(
+        iter([content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
 
 
 @router.get("/export")
@@ -80,3 +126,11 @@ def export_recommendations(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers=headers,
     )
+
+
+@router.get("/{record_id}", response_model=RecommendationDetail)
+def get_recommendation(record_id: int, db: Session = Depends(get_db)) -> RecommendationDetail:
+    record = get_recommendation_detail(db, record_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    return RecommendationDetail.model_validate(record)

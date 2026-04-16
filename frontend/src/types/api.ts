@@ -115,6 +115,69 @@ export interface RecommendationStatsResponse {
   metric_4: number;
 }
 
+export interface RecommenderBrief {
+  name: string;
+  org_title: string;
+}
+
+export interface QualitativeDetailItem {
+  recommender_name: string;
+  recommender_org_title: string;
+  text: string;
+}
+
+export interface QualitativeSummary {
+  filled_count: number;
+  items: QualitativeDetailItem[];
+}
+
+export interface QuantitativeDetailItem {
+  recommender_name: string;
+  recommender_org_title: string;
+  score: number;
+}
+
+export interface QuantitativeSummary {
+  average?: number | null;
+  score_count: number;
+  items: QuantitativeDetailItem[];
+}
+
+export interface AbilitySummary {
+  qualitative: QualitativeSummary;
+  quantitative: QuantitativeSummary;
+}
+
+export interface CandidateSummary {
+  candidate_name: string;
+  candidate_org_title: string;
+  reserve_categories: string[];
+  recommender_count: number;
+  recommenders: RecommenderBrief[];
+  prof: AbilitySummary;
+  comp: AbilitySummary;
+  innov: AbilitySummary;
+  manage: AbilitySummary;
+  title: AbilitySummary;
+  exp: AbilitySummary;
+  same_name_conflict: boolean;
+  same_name_org_titles: string[];
+  latest_record_id: number;
+  latest_created_at: string;
+}
+
+export interface CandidateSummaryListResponse {
+  items: CandidateSummary[];
+  total: number;
+}
+
+export interface CandidateSummaryStatsResponse {
+  unique_candidates: number;
+  unique_recommenders: number;
+  metric_3: number;
+  metric_4: number;
+}
+
 export interface RecommendationDetail extends RecommendationSummary {
   batch: {
     id: number;

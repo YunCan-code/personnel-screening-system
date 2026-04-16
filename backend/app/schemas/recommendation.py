@@ -48,6 +48,69 @@ class RecommendationStatsResponse(BaseModel):
     metric_4: int = 0
 
 
+class RecommenderBrief(BaseModel):
+    name: str
+    org_title: str
+
+
+class QualitativeDetailItem(BaseModel):
+    recommender_name: str
+    recommender_org_title: str
+    text: str
+
+
+class QualitativeSummary(BaseModel):
+    filled_count: int
+    items: list[QualitativeDetailItem]
+
+
+class QuantitativeDetailItem(BaseModel):
+    recommender_name: str
+    recommender_org_title: str
+    score: float
+
+
+class QuantitativeSummary(BaseModel):
+    average: float | None = None
+    score_count: int
+    items: list[QuantitativeDetailItem]
+
+
+class AbilitySummary(BaseModel):
+    qualitative: QualitativeSummary
+    quantitative: QuantitativeSummary
+
+
+class CandidateSummary(BaseModel):
+    candidate_name: str
+    candidate_org_title: str
+    reserve_categories: list[str]
+    recommender_count: int
+    recommenders: list[RecommenderBrief]
+    prof: AbilitySummary
+    comp: AbilitySummary
+    innov: AbilitySummary
+    manage: AbilitySummary
+    title: AbilitySummary
+    exp: AbilitySummary
+    same_name_conflict: bool
+    same_name_org_titles: list[str]
+    latest_record_id: int
+    latest_created_at: datetime
+
+
+class CandidateSummaryListResponse(BaseModel):
+    items: list[CandidateSummary]
+    total: int
+
+
+class CandidateSummaryStatsResponse(BaseModel):
+    unique_candidates: int
+    unique_recommenders: int
+    metric_3: int = 0
+    metric_4: int = 0
+
+
 class SnapshotDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

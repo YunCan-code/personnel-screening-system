@@ -1,5 +1,7 @@
 import axios from "axios";
 import type {
+  CandidateSummaryListResponse,
+  CandidateSummaryStatsResponse,
   RecommendationDetail,
   RecommendationListResponse,
   RecommendationStatsResponse,
@@ -47,6 +49,18 @@ export async function getRecommendationStats() {
   return data;
 }
 
+export async function getCandidateSummaries(params: Record<string, unknown>) {
+  const { data } = await client.get<CandidateSummaryListResponse>("/api/recommendations/candidate-summaries", {
+    params,
+  });
+  return data;
+}
+
+export async function getCandidateSummaryStats() {
+  const { data } = await client.get<CandidateSummaryStatsResponse>("/api/recommendations/candidate-summaries/stats");
+  return data;
+}
+
 export async function getRecommendationDetail(recordId: string | number) {
   const { data } = await client.get<RecommendationDetail>(`/api/recommendations/${recordId}`);
   return data;
@@ -60,6 +74,16 @@ export function buildExportUrl<T extends object>(params: T) {
     }
   });
   return `/api/recommendations/export?${searchParams.toString()}`;
+}
+
+export function buildCandidateSummaryExportUrl<T extends object>(params: T) {
+  const searchParams = new URLSearchParams();
+  Object.entries(params as Record<string, unknown>).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      searchParams.set(key, String(value));
+    }
+  });
+  return `/api/recommendations/candidate-summaries/export?${searchParams.toString()}`;
 }
 
 export async function deleteUploadBatch(batchId: string | number) {
