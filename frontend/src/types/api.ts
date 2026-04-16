@@ -120,6 +120,24 @@ export interface RecommenderBrief {
   org_title: string;
 }
 
+export interface SummarySourceRecord {
+  id: number;
+  batch_id: number;
+  batch_file_name?: string | null;
+  row_number: number;
+  recommender_name: string;
+  recommender_org_title: string;
+  candidate_org_title: string;
+}
+
+export interface SameNameRelatedSummary {
+  summary_index: number;
+  candidate_org_title: string;
+  recommender_count: number;
+  file_names: string[];
+  is_current: boolean;
+}
+
 export interface QualitativeDetailItem {
   recommender_name: string;
   recommender_org_title: string;
@@ -149,11 +167,13 @@ export interface AbilitySummary {
 }
 
 export interface CandidateSummary {
+  summary_index: number;
   candidate_name: string;
   candidate_org_title: string;
   reserve_categories: string[];
   recommender_count: number;
   recommenders: RecommenderBrief[];
+  source_records: SummarySourceRecord[];
   prof: AbilitySummary;
   comp: AbilitySummary;
   innov: AbilitySummary;
@@ -161,7 +181,9 @@ export interface CandidateSummary {
   title: AbilitySummary;
   exp: AbilitySummary;
   same_name_conflict: boolean;
+  same_name_confirmed: boolean;
   same_name_org_titles: string[];
+  same_name_related_summaries: SameNameRelatedSummary[];
   latest_record_id: number;
   latest_created_at: string;
 }
@@ -176,6 +198,10 @@ export interface CandidateSummaryStatsResponse {
   unique_recommenders: number;
   metric_3: number;
   metric_4: number;
+}
+
+export interface MutationResultResponse {
+  message: string;
 }
 
 export interface RecommendationDetail extends RecommendationSummary {

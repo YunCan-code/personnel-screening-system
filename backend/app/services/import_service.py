@@ -9,7 +9,14 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
-from app.models import BatchStatus, RecordRawSnapshot, RecommendationRecord, SnapshotStatus, UploadBatch
+from app.models import (
+    BatchStatus,
+    CandidateSameNameConfirmation,
+    RecordRawSnapshot,
+    RecommendationRecord,
+    SnapshotStatus,
+    UploadBatch,
+)
 from app.services.excel_parser import ParsedRow, TemplateValidationError, parse_excel
 from app.services.normalization import (
     build_exact_fingerprint,
@@ -84,6 +91,11 @@ def _parse_quantitative_score(value: str | None) -> float | None:
     return float(text)
 
 
+def _build_org_titles_signature(org_titles: list[str]) -> str:
+    normalized = sorted({normalize_text(org_title) for org_title in org_titles if normalize_text(org_title)})
+    return "|".join(normalized)
+
+
 def _build_ability_summary(records: list[RecommendationRecord], qual_field: str, quant_field: str) -> dict:
     qualitative_items: list[dict[str, str]] = []
     quantitative_items: list[dict[str, str | float]] = []
@@ -129,14 +141,13 @@ def _aggregate_candidate_summaries(
     records: list[RecommendationRecord],
     *,
     recommender_name: str | None = None,
+    confirmations: dict[str, CandidateSameNameConfirmation] | None = None,
 ) -> list[dict]:
     grouped_records: dict[tuple[str, str], list[RecommendationRecord]] = {}
-    name_to_orgs: dict[str, list[str]] = {}
 
     for record in records:
         group_key = (record.candidate_name, record.candidate_org_title)
         grouped_records.setdefault(group_key, []).append(record)
-        name_to_orgs.setdefault(record.candidate_name, []).append(record.candidate_org_title)
 
     recommender_filter = normalize_text(recommender_name).lower()
     summaries: list[dict] = []
@@ -157,17 +168,32 @@ def _aggregate_candidate_summaries(
             }
             for value in recommenders
         ]
-        same_name_org_titles = _unique_preserve_order(name_to_orgs.get(candidate_name, []))
         latest_record = max(group, key=lambda item: item.id)
 
         summary = {
+            "summary_index": 0,
             "candidate_name": candidate_name,
             "candidate_org_title": candidate_org_title,
             "reserve_categories": _unique_preserve_order([record.reserve_category for record in group]),
             "recommender_count": len(recommender_items),
             "recommenders": recommender_items,
-            "same_name_conflict": len(same_name_org_titles) > 1,
-            "same_name_org_titles": same_name_org_titles,
+            "source_records": [
+                {
+                    "id": record.id,
+                    "batch_id": record.batch_id,
+                    "batch_file_name": record.batch.file_name if record.batch else None,
+                    "row_number": record.row_number,
+                    "recommender_name": record.recommender_name,
+                    "recommender_org_title": record.recommender_org_title,
+                    "candidate_org_title": record.candidate_org_title,
+                }
+                for record in group
+            ],
+            "source_record_count": len(group),
+            "same_name_conflict": False,
+            "same_name_confirmed": False,
+            "same_name_org_titles": [],
+            "same_name_related_summaries": [],
             "latest_record_id": latest_record.id,
             "latest_created_at": latest_record.created_at,
         }
@@ -176,6 +202,61 @@ def _aggregate_candidate_summaries(
         summaries.append(summary)
 
     summaries.sort(key=lambda item: item["latest_record_id"], reverse=True)
+    for index, summary in enumerate(summaries, start=1):
+        summary["summary_index"] = index
+
+    summaries_by_name: dict[str, list[dict]] = {}
+    for summary in summaries:
+        summaries_by_name.setdefault(summary["candidate_name"], []).append(summary)
+
+    for candidate_name, related_summaries in summaries_by_name.items():
+        if len(related_summaries) <= 1:
+            continue
+
+        same_name_org_titles = _unique_preserve_order([item["candidate_org_title"] for item in related_summaries])
+        org_titles_signature = _build_org_titles_signature(same_name_org_titles)
+        confirmation = confirmations.get(candidate_name) if confirmations else None
+        is_confirmed = bool(
+            confirmation
+            and confirmation.org_titles_signature == org_titles_signature
+        )
+        max_record_count = max(item["source_record_count"] for item in related_summaries)
+        dominant_summaries = [item for item in related_summaries if item["source_record_count"] == max_record_count]
+
+        for summary in related_summaries:
+            summary["same_name_org_titles"] = same_name_org_titles
+            summary["same_name_confirmed"] = is_confirmed
+            if is_confirmed:
+                summary["same_name_conflict"] = True
+            elif len(dominant_summaries) == 1:
+                summary["same_name_conflict"] = summary is not dominant_summaries[0]
+            else:
+                summary["same_name_conflict"] = True
+
+        related_summary_refs = [
+            {
+                "summary_index": item["summary_index"],
+                "candidate_org_title": item["candidate_org_title"],
+                "recommender_count": item["recommender_count"],
+                "file_names": _unique_preserve_order(
+                    [record["batch_file_name"] for record in item["source_records"] if record["batch_file_name"]]
+                ),
+                "is_current": False,
+            }
+            for item in related_summaries
+        ]
+
+        for summary in related_summaries:
+            summary["same_name_related_summaries"] = [
+                {
+                    **item,
+                    "is_current": item["summary_index"] == summary["summary_index"],
+                }
+                for item in related_summary_refs
+            ]
+
+    for summary in summaries:
+        summary.pop("source_record_count", None)
     return summaries
 
 
@@ -464,12 +545,19 @@ def list_candidate_summaries(
     skip: int = 0,
     limit: int = 20,
 ) -> tuple[list[dict], int]:
-    statement = select(RecommendationRecord).order_by(RecommendationRecord.id.desc())
+    statement = select(RecommendationRecord).options(selectinload(RecommendationRecord.batch)).order_by(RecommendationRecord.id.desc())
     if candidate_name:
         statement = statement.where(RecommendationRecord.candidate_name.contains(candidate_name.strip()))
 
     records = db.scalars(statement).all()
-    summaries = _aggregate_candidate_summaries(records, recommender_name=recommender_name)
+    confirmation_names = {record.candidate_name for record in records}
+    confirmations = {
+        item.candidate_name: item
+        for item in db.scalars(
+            select(CandidateSameNameConfirmation).where(CandidateSameNameConfirmation.candidate_name.in_(confirmation_names))
+        ).all()
+    } if confirmation_names else {}
+    summaries = _aggregate_candidate_summaries(records, recommender_name=recommender_name, confirmations=confirmations)
     total = len(summaries)
     return summaries[skip : skip + limit], total
 
@@ -480,12 +568,19 @@ def list_candidate_summaries_for_export(
     candidate_name: str | None = None,
     recommender_name: str | None = None,
 ) -> list[dict]:
-    statement = select(RecommendationRecord).order_by(RecommendationRecord.id.desc())
+    statement = select(RecommendationRecord).options(selectinload(RecommendationRecord.batch)).order_by(RecommendationRecord.id.desc())
     if candidate_name:
         statement = statement.where(RecommendationRecord.candidate_name.contains(candidate_name.strip()))
 
     records = db.scalars(statement).all()
-    return _aggregate_candidate_summaries(records, recommender_name=recommender_name)
+    confirmation_names = {record.candidate_name for record in records}
+    confirmations = {
+        item.candidate_name: item
+        for item in db.scalars(
+            select(CandidateSameNameConfirmation).where(CandidateSameNameConfirmation.candidate_name.in_(confirmation_names))
+        ).all()
+    } if confirmation_names else {}
+    return _aggregate_candidate_summaries(records, recommender_name=recommender_name, confirmations=confirmations)
 
 
 def get_candidate_summary_stats(db: Session) -> dict[str, int]:
@@ -505,6 +600,110 @@ def get_candidate_summary_stats(db: Session) -> dict[str, int]:
         "metric_3": 0,
         "metric_4": 0,
     }
+
+
+def update_candidate_org_title_for_summary(
+    db: Session,
+    *,
+    record_ids: list[int],
+    candidate_name: str,
+    current_candidate_org_title: str,
+    next_candidate_org_title: str,
+) -> int:
+    normalized_next_org_title = normalize_text(next_candidate_org_title)
+    if not normalized_next_org_title:
+        raise ValueError("被推荐人单位与职务不能为空")
+
+    normalized_current_org_title = normalize_text(current_candidate_org_title)
+    candidate_records = db.scalars(
+        select(RecommendationRecord).where(
+            RecommendationRecord.id.in_(record_ids),
+            RecommendationRecord.candidate_name == candidate_name,
+            RecommendationRecord.candidate_org_title == normalized_current_org_title,
+        )
+    ).all()
+    if not candidate_records:
+        raise LookupError("未找到可修正的推荐记录，可能已经被其他人更新")
+
+    for record in candidate_records:
+        normalized_data = {
+            "recommender_name": record.recommender_name,
+            "recommender_org_title": record.recommender_org_title,
+            "reserve_category": record.reserve_category,
+            "candidate_name": record.candidate_name,
+            "candidate_org_title": normalized_next_org_title,
+        }
+        next_exact_fingerprint = build_exact_fingerprint(normalized_data)
+        existing = db.scalar(
+            select(RecommendationRecord).where(
+                RecommendationRecord.exact_fingerprint == next_exact_fingerprint,
+                RecommendationRecord.id != record.id,
+            )
+        )
+        if existing:
+            raise ValueError("修正后会与现有记录完全重复，请先核对是否为重复推荐记录")
+
+    for record in candidate_records:
+        normalized_data = {
+            "recommender_name": record.recommender_name,
+            "recommender_org_title": record.recommender_org_title,
+            "reserve_category": record.reserve_category,
+            "candidate_name": record.candidate_name,
+            "candidate_org_title": normalized_next_org_title,
+        }
+        record.candidate_org_title = normalized_next_org_title
+        record.exact_fingerprint = build_exact_fingerprint(normalized_data)
+        record.suspected_fingerprint = build_suspected_fingerprint(normalized_data)
+        db.add(record)
+
+        if record.snapshot and record.snapshot.normalized_data:
+            record.snapshot.normalized_data = {
+                **record.snapshot.normalized_data,
+                "candidate_org_title": normalized_next_org_title,
+            }
+            db.add(record.snapshot)
+
+    db.commit()
+    return len(candidate_records)
+
+
+def confirm_candidate_same_name(db: Session, *, candidate_name: str, org_titles: list[str]) -> None:
+    normalized_candidate_name = normalize_text(candidate_name)
+    if not normalized_candidate_name:
+        raise ValueError("被推荐人姓名不能为空")
+
+    normalized_org_titles = _unique_preserve_order([normalize_text(item) for item in org_titles if normalize_text(item)])
+    if len(normalized_org_titles) < 2:
+        raise ValueError("至少需要两个不同的单位与职务才能确认重名")
+
+    current_org_titles = _unique_preserve_order(
+        db.scalars(
+            select(RecommendationRecord.candidate_org_title)
+            .where(RecommendationRecord.candidate_name == normalized_candidate_name)
+            .order_by(RecommendationRecord.id.desc())
+        ).all()
+    )
+    current_signature = _build_org_titles_signature(current_org_titles)
+    request_signature = _build_org_titles_signature(normalized_org_titles)
+
+    if current_signature != request_signature or len(current_org_titles) < 2:
+        raise LookupError("当前重名信息已变化，请刷新列表后重新确认")
+
+    confirmation = db.scalar(
+        select(CandidateSameNameConfirmation).where(CandidateSameNameConfirmation.candidate_name == normalized_candidate_name)
+    )
+    if not confirmation:
+        confirmation = CandidateSameNameConfirmation(
+            candidate_name=normalized_candidate_name,
+            org_titles_signature=current_signature,
+            org_titles=current_org_titles,
+        )
+    else:
+        confirmation.org_titles_signature = current_signature
+        confirmation.org_titles = current_org_titles
+
+    db.add(confirmation)
+    db.commit()
 
 
 def get_recommendation_detail(db: Session, record_id: int) -> RecommendationRecord | None:

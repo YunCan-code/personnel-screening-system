@@ -2,6 +2,7 @@ import axios from "axios";
 import type {
   CandidateSummaryListResponse,
   CandidateSummaryStatsResponse,
+  MutationResultResponse,
   RecommendationDetail,
   RecommendationListResponse,
   RecommendationStatsResponse,
@@ -58,6 +59,24 @@ export async function getCandidateSummaries(params: Record<string, unknown>) {
 
 export async function getCandidateSummaryStats() {
   const { data } = await client.get<CandidateSummaryStatsResponse>("/api/recommendations/candidate-summaries/stats");
+  return data;
+}
+
+export async function updateCandidateSummaryOrgTitle(payload: {
+  record_ids: number[];
+  candidate_name: string;
+  current_candidate_org_title: string;
+  next_candidate_org_title: string;
+}) {
+  const { data } = await client.patch<MutationResultResponse>("/api/recommendations/candidate-summaries/org-title", payload);
+  return data;
+}
+
+export async function confirmCandidateSummarySameName(payload: {
+  candidate_name: string;
+  org_titles: string[];
+}) {
+  const { data } = await client.post<MutationResultResponse>("/api/recommendations/candidate-summaries/confirm-same-name", payload);
   return data;
 }
 

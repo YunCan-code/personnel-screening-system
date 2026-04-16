@@ -348,66 +348,241 @@ a {
   gap: 8px;
 }
 
-.candidate-summary-detail__section {
+.candidate-summary-detail__same-name-wrap {
   display: grid;
   gap: 12px;
 }
 
+.candidate-summary-detail__same-name-list {
+  display: grid;
+  gap: 10px;
+}
+
+.candidate-summary-detail__same-name-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(23, 98, 75, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.candidate-summary-detail__same-name-item.is-current {
+  border-color: rgba(24, 144, 255, 0.28);
+  background: rgba(240, 247, 255, 0.92);
+}
+
+.candidate-summary-detail__same-name-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.candidate-summary-detail__same-name-files {
+  color: #516b62;
+  line-height: 1.5;
+}
+
+.candidate-summary-detail__actions {
+  display: grid;
+  gap: 8px;
+  justify-items: stretch;
+  min-width: 148px;
+}
+
+.candidate-summary-detail__section {
+  display: grid;
+  gap: 8px;
+}
+
 .candidate-summary-detail__section-title {
   color: #17312a;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
-.candidate-summary-detail__ability-grid {
+.candidate-summary-detail__ability-title-tag {
+  margin-inline-end: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.candidate-summary-detail__ability-title-tag.ability-group--prof {
+  background: rgba(226, 241, 235, 0.95);
+  color: #245541;
+}
+
+.candidate-summary-detail__ability-title-tag.ability-group--comp {
+  background: rgba(228, 236, 255, 0.95);
+  color: #274f98;
+}
+
+.candidate-summary-detail__ability-title-tag.ability-group--innov {
+  background: rgba(240, 228, 255, 0.95);
+  color: #66408a;
+}
+
+.candidate-summary-detail__ability-title-tag.ability-group--manage {
+  background: rgba(255, 236, 217, 0.95);
+  color: #8a5314;
+}
+
+.candidate-summary-detail__ability-title-tag.ability-group--title {
+  background: rgba(233, 245, 218, 0.95);
+  color: #4d6d24;
+}
+
+.candidate-summary-detail__ability-title-tag.ability-group--exp {
+  background: rgba(221, 243, 243, 0.95);
+  color: #1d6666;
+}
+
+.candidate-summary-detail__ability-list .ant-list-items {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 8px;
 }
 
-.candidate-summary-detail__ability-card {
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid rgba(23, 98, 75, 0.1);
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(244, 248, 246, 0.94));
-}
-
-.candidate-summary-detail__ability-card-title {
-  margin-bottom: 10px;
-  color: #2c574a;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.candidate-summary-detail__list-item {
+.candidate-summary-detail__ability-row {
   display: grid !important;
-  gap: 6px;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 12px;
   align-items: start !important;
+  padding: 10px 12px !important;
+  border: 1px solid var(--reviewer-border, rgba(23, 98, 75, 0.08));
+  border-left-width: 4px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), var(--reviewer-soft, rgba(247, 250, 248, 0.94)));
 }
 
-.candidate-summary-detail__item-head {
+.candidate-summary-detail__reviewer {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
-.candidate-summary-detail__item-body {
+.candidate-summary-detail__reviewer-name-tag {
+  width: fit-content;
+  margin-inline-end: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--reviewer-pill-bg, #ecf3f0);
+  color: var(--reviewer-pill-text, #245541);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.candidate-summary-detail__ability-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.candidate-summary-detail__ability-cell {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  min-width: 0;
+}
+
+.candidate-summary-detail__ability-cell--score {
+  grid-template-columns: 36px 1fr;
+}
+
+.candidate-summary-detail__ability-text {
   color: #29453d;
-  line-height: 1.65;
+  line-height: 1.6;
   white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.candidate-summary-detail__metric-tag {
+  width: fit-content;
+  margin-inline-end: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(233, 240, 237, 0.92);
+  color: #47675d;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.candidate-summary-detail__metric-tag--score {
+  background: rgba(234, 239, 252, 0.92);
+  color: #466095;
 }
 
 .candidate-summary-detail__item-score {
   color: #0f4d3a;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.25;
 }
 
 .candidate-summary-detail__tag {
   padding: 6px 10px;
   border-radius: 999px;
- }
+}
+
+.candidate-summary-detail__recommender-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.candidate-summary-detail__recommender-pill {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--reviewer-border, rgba(23, 98, 75, 0.12));
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), var(--reviewer-soft, rgba(247, 250, 248, 0.94)));
+  color: #17312a;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+}
+
+.candidate-summary-detail__recommender-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px rgba(42, 73, 62, 0.08);
+}
+
+.candidate-summary-detail__recommender-pill.is-active {
+  box-shadow: 0 0 0 2px var(--reviewer-border, rgba(23, 98, 75, 0.12));
+}
+
+.candidate-summary-detail__recommender-pill-name {
+  color: var(--reviewer-pill-text, #245541);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.candidate-summary-detail__recommender-pill-org {
+  color: #5b7369;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.candidate-summary-detail__recommender-tip {
+  font-size: 12px;
+}
+
+.candidate-summary-edit-modal {
+  display: grid;
+  gap: 12px;
+}
+
+.candidate-summary-edit-modal__name {
+  color: #17312a;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
 
 .sider-toggle {
   position: absolute;
@@ -534,7 +709,16 @@ a {
     grid-template-columns: 1fr;
   }
 
-  .candidate-summary-detail__ability-grid {
+  .candidate-summary-detail__ability-row {
     grid-template-columns: 1fr;
+  }
+
+  .candidate-summary-detail__ability-content {
+    grid-template-columns: 1fr;
+  }
+
+  .candidate-summary-detail__ability-cell,
+  .candidate-summary-detail__ability-cell--score {
+    grid-template-columns: 44px minmax(0, 1fr);
   }
 }

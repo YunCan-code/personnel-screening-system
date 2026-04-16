@@ -10,12 +10,16 @@ from app.schemas.recommendation import (
     CandidateSummary,
     CandidateSummaryListResponse,
     CandidateSummaryStatsResponse,
+    ConfirmSameNameRequest,
+    MutationResultResponse,
     RecommendationDetail,
     RecommendationListResponse,
     RecommendationStatsResponse,
+    UpdateCandidateOrgTitleRequest,
 )
 from app.services.export_service import build_candidate_summary_export_workbook, build_export_workbook
 from app.services.import_service import (
+    confirm_candidate_same_name,
     get_candidate_summary_stats,
     get_recommendation_detail,
     get_recommendation_stats,
@@ -23,6 +27,7 @@ from app.services.import_service import (
     list_candidate_summaries_for_export,
     list_recommendations,
     list_recommendations_for_export,
+    update_candidate_org_title_for_summary,
 )
 
 router = APIRouter(prefix="/recommendations", tags=["recommendations"])
@@ -100,6 +105,46 @@ def export_candidate_summaries(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers=headers,
     )
+
+
+@router.patch("/candidate-summaries/org-title", response_model=MutationResultResponse)
+def update_candidate_summary_org_title(
+    payload: UpdateCandidateOrgTitleRequest,
+    db: Session = Depends(get_db),
+) -> MutationResultResponse:
+    try:
+        updated_count = update_candidate_org_title_for_summary(
+            db,
+            record_ids=payload.record_ids,
+            candidate_name=payload.candidate_name,
+            current_candidate_org_title=payload.current_candidate_org_title,
+            next_candidate_org_title=payload.next_candidate_org_title,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return MutationResultResponse(message=f"已修正 {updated_count} 条推荐记录的被推荐人单位与职务")
+
+
+@router.post("/candidate-summaries/confirm-same-name", response_model=MutationResultResponse)
+def confirm_candidate_summary_same_name(
+    payload: ConfirmSameNameRequest,
+    db: Session = Depends(get_db),
+) -> MutationResultResponse:
+    try:
+        confirm_candidate_same_name(
+            db,
+            candidate_name=payload.candidate_name,
+            org_titles=payload.org_titles,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return MutationResultResponse(message="已确认该姓名对应多位不同人员")
 
 
 @router.get("/export")

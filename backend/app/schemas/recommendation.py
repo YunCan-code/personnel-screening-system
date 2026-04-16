@@ -53,6 +53,24 @@ class RecommenderBrief(BaseModel):
     org_title: str
 
 
+class SummarySourceRecord(BaseModel):
+    id: int
+    batch_id: int
+    batch_file_name: str | None = None
+    row_number: int
+    recommender_name: str
+    recommender_org_title: str
+    candidate_org_title: str
+
+
+class SameNameRelatedSummary(BaseModel):
+    summary_index: int
+    candidate_org_title: str
+    recommender_count: int
+    file_names: list[str]
+    is_current: bool = False
+
+
 class QualitativeDetailItem(BaseModel):
     recommender_name: str
     recommender_org_title: str
@@ -82,11 +100,13 @@ class AbilitySummary(BaseModel):
 
 
 class CandidateSummary(BaseModel):
+    summary_index: int
     candidate_name: str
     candidate_org_title: str
     reserve_categories: list[str]
     recommender_count: int
     recommenders: list[RecommenderBrief]
+    source_records: list[SummarySourceRecord]
     prof: AbilitySummary
     comp: AbilitySummary
     innov: AbilitySummary
@@ -94,7 +114,9 @@ class CandidateSummary(BaseModel):
     title: AbilitySummary
     exp: AbilitySummary
     same_name_conflict: bool
+    same_name_confirmed: bool = False
     same_name_org_titles: list[str]
+    same_name_related_summaries: list[SameNameRelatedSummary] = []
     latest_record_id: int
     latest_created_at: datetime
 
@@ -109,6 +131,22 @@ class CandidateSummaryStatsResponse(BaseModel):
     unique_recommenders: int
     metric_3: int = 0
     metric_4: int = 0
+
+
+class UpdateCandidateOrgTitleRequest(BaseModel):
+    record_ids: list[int]
+    candidate_name: str
+    current_candidate_org_title: str
+    next_candidate_org_title: str
+
+
+class ConfirmSameNameRequest(BaseModel):
+    candidate_name: str
+    org_titles: list[str]
+
+
+class MutationResultResponse(BaseModel):
+    message: str
 
 
 class SnapshotDetail(BaseModel):
