@@ -9,41 +9,6 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from app.services.normalization import normalize_datetime_value, normalize_text
 
-
-EXPECTED_HEADERS = {
-    "A1": "序号",
-    "B1": "推荐人",
-    "C1": "推荐人单位与职务",
-    "D1": "储备类别",
-    "E1": "被推荐人",
-    "F1": "被推荐人单位与职务",
-    "G1": "六维核心能力",
-    "S1": "记录人",
-    "T1": "记录时间",
-    "U1": "备注",
-    "G2": "职业素养",
-    "I2": "专业能力",
-    "K2": "创新能力",
-    "M2": "管理能力",
-    "O2": "职称技能",
-    "Q2": "岗位经历",
-}
-
-ABILITY_FIELD_MAP = {
-    "G": "职业素养_定性评价",
-    "H": "职业素养_定量评价",
-    "I": "专业能力_定性评价",
-    "J": "专业能力_定量评价",
-    "K": "创新能力_定性评价",
-    "L": "创新能力_定量评价",
-    "M": "管理能力_定性评价",
-    "N": "管理能力_定量评价",
-    "O": "职称技能_定性评价",
-    "P": "职称技能_定量评价",
-    "Q": "岗位经历_定性评价",
-    "R": "岗位经历_定量评价",
-}
-
 CORE_FIELD_MAP = {
     "A": "sequence_number",
     "B": "recommender_name",
@@ -51,11 +16,22 @@ CORE_FIELD_MAP = {
     "D": "reserve_category",
     "E": "candidate_name",
     "F": "candidate_org_title",
+    "G": "prof_qual",
+    "H": "prof_quant",
+    "I": "comp_qual",
+    "J": "comp_quant",
+    "K": "innov_qual",
+    "L": "innov_quant",
+    "M": "manage_qual",
+    "N": "manage_quant",
+    "O": "title_qual",
+    "P": "title_quant",
+    "Q": "exp_qual",
+    "R": "exp_quant",
     "S": "recorder_name",
     "T": "recorded_at",
     "U": "remark",
 }
-
 
 class TemplateValidationError(ValueError):
     pass
@@ -86,16 +62,6 @@ def _cell_value(ws: Worksheet, merged_lookup: dict[tuple[int, int], object], row
     return value
 
 
-def _validate_template(ws: Worksheet, merged_lookup: dict[tuple[int, int], object]) -> None:
-    for cell_ref, expected in EXPECTED_HEADERS.items():
-        col_letter = cell_ref[0]
-        row_idx = int(cell_ref[1:])
-        col_idx = ord(col_letter) - ord("A") + 1
-        actual = _cell_value(ws, merged_lookup, row_idx, col_idx)
-        if normalize_text(actual) != expected:
-            raise TemplateValidationError(f"模板校验失败：{cell_ref} 期望为 {expected}，实际为 {actual!r}")
-
-
 def parse_excel(file_bytes: bytes) -> list[ParsedRow]:
     wb = load_workbook(BytesIO(file_bytes), data_only=False)
     if len(wb.worksheets) != 1:
@@ -103,7 +69,6 @@ def parse_excel(file_bytes: bytes) -> list[ParsedRow]:
 
     ws = wb.worksheets[0]
     merged_lookup = _build_merged_lookup(ws)
-    _validate_template(ws, merged_lookup)
 
     parsed_rows: list[ParsedRow] = []
     for row_idx in range(4, ws.max_row + 1):
@@ -123,10 +88,6 @@ def parse_excel(file_bytes: bytes) -> list[ParsedRow]:
             else:
                 normalized_data[field_name] = normalize_text(value)
 
-        raw_data["abilities"] = {
-            field_name: _cell_value(ws, merged_lookup, row_idx, ord(col_letter) - ord("A") + 1)
-            for col_letter, field_name in ABILITY_FIELD_MAP.items()
-        }
         raw_data["column_values"] = {
             get_column_letter(col_idx): _cell_value(ws, merged_lookup, row_idx, col_idx)
             for col_idx in range(1, 22)
@@ -135,6 +96,6 @@ def parse_excel(file_bytes: bytes) -> list[ParsedRow]:
         parsed_rows.append(ParsedRow(row_number=row_idx, raw_data=raw_data, normalized_data=normalized_data))
 
     if not parsed_rows:
-        raise TemplateValidationError("模板识别成功，但没有发现任何数据行")
+        raise TemplateValidationError("模板无有效数据行")
 
     return parsed_rows

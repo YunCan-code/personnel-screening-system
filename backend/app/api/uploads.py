@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models import BatchStatus
-from app.schemas.upload import UploadBatchDetail, UploadResponse, UploadStatsResponse
-from app.services.import_service import get_batch_detail, get_upload_stats, import_excel_file
+from app.schemas.upload import UploadBatchDetail, UploadBatchListResponse, UploadBatchSummary, UploadResponse, UploadStatsResponse
+from app.services.import_service import get_batch_detail, get_upload_stats, import_excel_file, list_upload_batches
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
@@ -42,9 +42,32 @@ def get_upload_summary(db: Session = Depends(get_db)) -> UploadStatsResponse:
     )
 
 
+@router.get("", response_model=UploadBatchListResponse)
+def get_upload_batch_list(
+    keyword: str | None = None,
+    skip: int = 0,
+    limit: int = 10,
+    db: Session = Depends(get_db),
+) -> UploadBatchListResponse:
+    batches, total = list_upload_batches(db, keyword=keyword, skip=skip, limit=limit)
+    return UploadBatchListResponse(
+        items=[UploadBatchSummary.model_validate(batch) for batch in batches],
+        total=total,
+    )
+
+
 @router.get("/{batch_id}", response_model=UploadBatchDetail)
 def get_upload_batch(batch_id: int, db: Session = Depends(get_db)) -> UploadBatchDetail:
     batch = get_batch_detail(db, batch_id)
     if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
     return UploadBatchDetail.model_validate(batch)
+
+
+@router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_upload_batch_endpoint(batch_id: int, db: Session = Depends(get_db)):
+    from app.services.import_service import delete_upload_batch
+    success = delete_upload_batch(db, batch_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="批次不存在")
+    return None

@@ -17,6 +17,18 @@ class RecommendationSummary(BaseModel):
     reserve_category: str
     candidate_name: str
     candidate_org_title: str
+    prof_qual: str | None = None
+    prof_quant: str | None = None
+    comp_qual: str | None = None
+    comp_quant: str | None = None
+    innov_qual: str | None = None
+    innov_quant: str | None = None
+    manage_qual: str | None = None
+    manage_quant: str | None = None
+    title_qual: str | None = None
+    title_quant: str | None = None
+    exp_qual: str | None = None
+    exp_quant: str | None = None
     recorder_name: str | None
     recorded_at: str | None
     remark: str | None
@@ -27,6 +39,13 @@ class RecommendationSummary(BaseModel):
 class RecommendationListResponse(BaseModel):
     items: list[RecommendationSummary]
     total: int
+
+
+class RecommendationStatsResponse(BaseModel):
+    unique_candidates: int
+    unique_recommenders: int
+    metric_3: int = 0
+    metric_4: int = 0
 
 
 class SnapshotDetail(BaseModel):

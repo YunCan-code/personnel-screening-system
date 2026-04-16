@@ -170,9 +170,21 @@ def import_excel_file(db: Session, *, file_name: str, file_bytes: bytes, uploade
             reserve_category=normalized_data["reserve_category"],
             candidate_name=normalized_data["candidate_name"],
             candidate_org_title=normalized_data["candidate_org_title"],
-            recorder_name=normalized_data["recorder_name"] or None,
-            recorded_at=normalized_data["recorded_at"] or None,
-            remark=normalized_data["remark"] or None,
+            prof_qual=normalized_data.get("prof_qual"),
+            prof_quant=normalized_data.get("prof_quant"),
+            comp_qual=normalized_data.get("comp_qual"),
+            comp_quant=normalized_data.get("comp_quant"),
+            innov_qual=normalized_data.get("innov_qual"),
+            innov_quant=normalized_data.get("innov_quant"),
+            manage_qual=normalized_data.get("manage_qual"),
+            manage_quant=normalized_data.get("manage_quant"),
+            title_qual=normalized_data.get("title_qual"),
+            title_quant=normalized_data.get("title_quant"),
+            exp_qual=normalized_data.get("exp_qual"),
+            exp_quant=normalized_data.get("exp_quant"),
+            recorder_name=normalized_data.get("recorder_name") or None,
+            recorded_at=normalized_data.get("recorded_at") or None,
+            remark=normalized_data.get("remark") or None,
             exact_fingerprint=exact_fingerprint,
             suspected_fingerprint=suspected_fingerprint,
             has_suspected_duplicate=has_suspected_duplicate,
@@ -243,6 +255,23 @@ def get_upload_stats(db: Session) -> tuple[int, int]:
     return total_uploaded_files, today_uploaded_files
 
 
+def list_upload_batches(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    skip: int = 0,
+    limit: int = 10,
+) -> tuple[list[UploadBatch], int]:
+    statement = select(UploadBatch).order_by(UploadBatch.uploaded_at.desc(), UploadBatch.id.desc())
+
+    if keyword:
+        statement = statement.where(UploadBatch.file_name.contains(keyword.strip()))
+
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    batches = db.scalars(statement.offset(skip).limit(limit)).all()
+    return batches, total
+
+
 def build_recommendation_query(
     *,
     candidate_name: str | None = None,
@@ -290,6 +319,18 @@ def list_recommendations(
     return records, total
 
 
+def get_recommendation_stats(db: Session) -> dict[str, int]:
+    unique_candidates = db.scalar(select(func.count(func.distinct(RecommendationRecord.candidate_name)))) or 0
+    unique_recommenders = db.scalar(select(func.count(func.distinct(RecommendationRecord.recommender_name)))) or 0
+    
+    return {
+        "unique_candidates": unique_candidates,
+        "unique_recommenders": unique_recommenders,
+        "metric_3": 0,
+        "metric_4": 0,
+    }
+
+
 def get_recommendation_detail(db: Session, record_id: int) -> RecommendationRecord | None:
     return db.scalar(
         select(RecommendationRecord)
@@ -318,3 +359,19 @@ def list_recommendations_for_export(
         recorded_to=recorded_to,
     )
     return db.scalars(statement).all()
+
+
+def delete_upload_batch(db: Session, batch_id: int) -> bool:
+    batch = db.scalar(select(UploadBatch).where(UploadBatch.id == batch_id))
+    if not batch:
+        return False
+    
+    snapshots = db.scalars(select(RecordRawSnapshot).where(RecordRawSnapshot.batch_id == batch_id)).all()
+    for snapshot in snapshots:
+        if snapshot.recommendation_record_id:
+            db.delete(db.scalar(select(RecommendationRecord).where(RecommendationRecord.id == snapshot.recommendation_record_id)))
+        db.delete(snapshot)
+    
+    db.delete(batch)
+    db.commit()
+    return True

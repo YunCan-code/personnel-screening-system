@@ -11,6 +11,30 @@ export interface UploadStatsResponse {
   today_uploaded_files: number;
 }
 
+export interface UploadBatchSummary {
+  id: number;
+  file_name: string;
+  file_hash: string;
+  file_size: number;
+  uploader?: string | null;
+  template_version: string;
+  status: string;
+  duplicate_of_batch_id?: number | null;
+  total_rows: number;
+  inserted_rows: number;
+  exact_duplicate_rows: number;
+  suspected_duplicate_rows: number;
+  failed_rows: number;
+  error_message?: string | null;
+  uploaded_at: string;
+  completed_at?: string | null;
+}
+
+export interface UploadBatchListResponse {
+  items: UploadBatchSummary[];
+  total: number;
+}
+
 export interface UploadSnapshotItem {
   id: number;
   row_number: number;
@@ -60,6 +84,18 @@ export interface RecommendationSummary {
   reserve_category: string;
   candidate_name: string;
   candidate_org_title: string;
+  prof_qual?: string | null;
+  prof_quant?: string | null;
+  comp_qual?: string | null;
+  comp_quant?: string | null;
+  innov_qual?: string | null;
+  innov_quant?: string | null;
+  manage_qual?: string | null;
+  manage_quant?: string | null;
+  title_qual?: string | null;
+  title_quant?: string | null;
+  exp_qual?: string | null;
+  exp_quant?: string | null;
   recorder_name?: string | null;
   recorded_at?: string | null;
   remark?: string | null;
@@ -70,6 +106,13 @@ export interface RecommendationSummary {
 export interface RecommendationListResponse {
   items: RecommendationSummary[];
   total: number;
+}
+
+export interface RecommendationStatsResponse {
+  unique_candidates: number;
+  unique_recommenders: number;
+  metric_3: number;
+  metric_4: number;
 }
 
 export interface RecommendationDetail extends RecommendationSummary {

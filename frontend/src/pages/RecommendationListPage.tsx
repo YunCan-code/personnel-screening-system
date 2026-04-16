@@ -4,8 +4,8 @@ import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { buildExportUrl, getRecommendations } from "../api/client";
-import type { RecommendationSummary } from "../types/api";
+import { buildExportUrl, getRecommendations, getRecommendationStats } from "../api/client";
+import type { RecommendationStatsResponse, RecommendationSummary } from "../types/api";
 
 interface FilterState {
   candidate_name?: string;
@@ -20,6 +20,7 @@ export default function RecommendationListPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState<FilterState>({});
+  const [stats, setStats] = useState<RecommendationStatsResponse | null>(null);
 
   async function loadData(nextFilters: FilterState = filters) {
     setLoading(true);
@@ -34,13 +35,73 @@ export default function RecommendationListPage() {
 
   useEffect(() => {
     loadData({});
+    getRecommendationStats().then(setStats).catch(console.error);
   }, []);
 
   return (
     <div className="page-stack">
-      <Card className="surface-card" title="基础数据查询">
+      <div className="upload-metrics-grid">
+        <Card className="upload-metric-card upload-metric-card--emerald" bordered={false}>
+          <div className="upload-metric-layout">
+            <div className="upload-metric-icon">
+              <span>👥</span>
+            </div>
+            <div className="upload-metric-copy">
+              <span className="upload-metric-label">被推荐人数量 (去重)</span>
+              <div className="upload-metric-value-row">
+                <span className="upload-metric-value">{stats?.unique_candidates || 0}</span>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="upload-metric-card upload-metric-card--gold" bordered={false}>
+          <div className="upload-metric-layout">
+            <div className="upload-metric-icon">
+              <span>💼</span>
+            </div>
+            <div className="upload-metric-copy">
+              <span className="upload-metric-label">推荐人数量</span>
+              <div className="upload-metric-value-row">
+                <span className="upload-metric-value">{stats?.unique_recommenders || 0}</span>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="upload-metric-card upload-metric-card--placeholder" bordered={false}>
+          <div className="upload-metric-layout">
+            <div className="upload-metric-icon">
+              <span>📊</span>
+            </div>
+            <div className="upload-metric-copy">
+              <span className="upload-metric-label">备用指标卡1</span>
+              <div className="upload-metric-value-row">
+                <span className="upload-metric-value">{stats?.metric_3 || 0}</span>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="upload-metric-card upload-metric-card--placeholder" bordered={false}>
+          <div className="upload-metric-layout">
+            <div className="upload-metric-icon">
+              <span>📈</span>
+            </div>
+            <div className="upload-metric-copy">
+              <span className="upload-metric-label">备用指标卡2</span>
+              <div className="upload-metric-value-row">
+                <span className="upload-metric-value">{stats?.metric_4 || 0}</span>
+              </div>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <Card className="surface-card" title={`人员信息（共 ${total} 条）`}>
         <Form
           layout="vertical"
+          style={{ marginBottom: 16 }}
           onFinish={(values) => {
             const nextFilters = {
               candidate_name: values.candidate_name,
@@ -78,16 +139,19 @@ export default function RecommendationListPage() {
             </Form.Item>
           </div>
         </Form>
-      </Card>
 
-      <Card className="surface-card" title={`查询结果（共 ${total} 条）`}>
         <Table
           rowKey="id"
           dataSource={items}
           loading={loading}
           pagination={{ pageSize: 10 }}
           columns={[
-            { title: "ID", dataIndex: "id", width: 80 },
+            {
+              title: "序号",
+              key: "index",
+              width: 80,
+              render: (_, __, index) => index + 1,
+            },
             { title: "被推荐人", dataIndex: "candidate_name" },
             { title: "被推荐人单位与职务", dataIndex: "candidate_org_title" },
             { title: "储备类别", dataIndex: "reserve_category" },

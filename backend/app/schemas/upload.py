@@ -41,6 +41,11 @@ class UploadStatsResponse(BaseModel):
     today_uploaded_files: int
 
 
+class UploadBatchListResponse(BaseModel):
+    items: list[UploadBatchSummary]
+    total: int
+
+
 class UploadSnapshotItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

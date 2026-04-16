@@ -6,10 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
-from app.schemas.recommendation import RecommendationDetail, RecommendationListResponse
+from app.schemas.recommendation import RecommendationDetail, RecommendationListResponse, RecommendationStatsResponse
 from app.services.export_service import build_export_workbook
 from app.services.import_service import (
     get_recommendation_detail,
+    get_recommendation_stats,
     list_recommendations,
     list_recommendations_for_export,
 )
@@ -39,6 +40,12 @@ def get_recommendations(
         limit=limit,
     )
     return RecommendationListResponse(items=items, total=total)
+
+
+@router.get("/stats", response_model=RecommendationStatsResponse)
+def get_stats(db: Session = Depends(get_db)) -> RecommendationStatsResponse:
+    stats = get_recommendation_stats(db)
+    return RecommendationStatsResponse(**stats)
 
 
 @router.get("/{record_id}", response_model=RecommendationDetail)

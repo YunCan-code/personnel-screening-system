@@ -2,7 +2,9 @@ import axios from "axios";
 import type {
   RecommendationDetail,
   RecommendationListResponse,
+  RecommendationStatsResponse,
   UploadBatchDetail,
+  UploadBatchListResponse,
   UploadResponse,
   UploadStatsResponse,
 } from "../types/api";
@@ -25,6 +27,11 @@ export async function getUploadStats() {
   return data;
 }
 
+export async function getUploadBatches(params: Record<string, unknown>) {
+  const { data } = await client.get<UploadBatchListResponse>("/api/uploads", { params });
+  return data;
+}
+
 export async function getBatchDetail(batchId: string | number) {
   const { data } = await client.get<UploadBatchDetail>(`/api/uploads/${batchId}`);
   return data;
@@ -35,17 +42,26 @@ export async function getRecommendations(params: Record<string, unknown>) {
   return data;
 }
 
+export async function getRecommendationStats() {
+  const { data } = await client.get<RecommendationStatsResponse>("/api/recommendations/stats");
+  return data;
+}
+
 export async function getRecommendationDetail(recordId: string | number) {
   const { data } = await client.get<RecommendationDetail>(`/api/recommendations/${recordId}`);
   return data;
 }
 
-export function buildExportUrl(params: Record<string, string | number | undefined>) {
+export function buildExportUrl<T extends object>(params: T) {
   const searchParams = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== "") {
+  Object.entries(params as Record<string, unknown>).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
       searchParams.set(key, String(value));
     }
   });
   return `/api/recommendations/export?${searchParams.toString()}`;
+}
+
+export async function deleteUploadBatch(batchId: string | number) {
+  await client.delete(`/api/uploads/${batchId}`);
 }

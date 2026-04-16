@@ -1,14 +1,22 @@
 import { DatabaseOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
-import { Button, Layout, Menu, Typography } from "antd";
-import { useState } from "react";
+import { Button, Layout, Menu, Spin, Typography } from "antd";
+import { Suspense, lazy, useState } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
-import BatchDetailPage from "./pages/BatchDetailPage";
-import RecommendationDetailPage from "./pages/RecommendationDetailPage";
-import RecommendationListPage from "./pages/RecommendationListPage";
-import UploadPage from "./pages/UploadPage";
-
 const { Sider, Content } = Layout;
+const UploadPage = lazy(() => import("./pages/UploadPage"));
+const BatchDetailPage = lazy(() => import("./pages/BatchDetailPage"));
+const RecommendationListPage = lazy(() => import("./pages/RecommendationListPage"));
+const RecommendationDetailPage = lazy(() => import("./pages/RecommendationDetailPage"));
+
+function RouteLoading() {
+  return (
+    <div className="route-loading">
+      <Spin size="large" />
+      <Typography.Text type="secondary">正在加载页面...</Typography.Text>
+    </div>
+  );
+}
 
 export default function App() {
   const location = useLocation();
@@ -60,13 +68,15 @@ export default function App() {
       </Sider>
       <Layout>
         <Content className="app-content">
-          <Routes>
-            <Route path="/" element={<UploadPage />} />
-            <Route path="/upload" element={<UploadPage />} />
-            <Route path="/uploads/:batchId" element={<BatchDetailPage />} />
-            <Route path="/recommendations" element={<RecommendationListPage />} />
-            <Route path="/recommendations/:recordId" element={<RecommendationDetailPage />} />
-          </Routes>
+          <Suspense fallback={<RouteLoading />}>
+            <Routes>
+              <Route path="/" element={<UploadPage />} />
+              <Route path="/upload" element={<UploadPage />} />
+              <Route path="/uploads/:batchId" element={<BatchDetailPage />} />
+              <Route path="/recommendations" element={<RecommendationListPage />} />
+              <Route path="/recommendations/:recordId" element={<RecommendationDetailPage />} />
+            </Routes>
+          </Suspense>
         </Content>
       </Layout>
     </Layout>
