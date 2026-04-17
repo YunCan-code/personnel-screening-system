@@ -219,6 +219,79 @@ export interface CandidateSummaryStatsResponse {
   metric_4: number;
 }
 
+export interface OverviewCardMetric {
+  key: string;
+  label: string;
+  value: number;
+  suffix?: string | null;
+  description?: string | null;
+}
+
+export type AbilityLevelKey = "excellent" | "good" | "average";
+
+export interface AbilityLevelDistributionItem {
+  level_key: AbilityLevelKey;
+  label: string;
+  count: number;
+}
+
+export interface AbilityReportItem {
+  key: string;
+  label: string;
+  average?: number | null;
+  score_count: number;
+  levels: AbilityLevelDistributionItem[];
+}
+
+export type SameNameStatus = "normal" | "pending" | "confirmed";
+
+export interface CandidateRankingItem {
+  rank: number;
+  candidate_name: string;
+  candidate_org_title: string;
+  reserve_categories: string[];
+  recommender_count: number;
+  overall_average?: number | null;
+  same_name_status: SameNameStatus;
+  latest_created_at: string;
+}
+
+export interface RecommenderRankingItem {
+  rank: number;
+  recommender_name: string;
+  recommender_org_title: string;
+  record_count: number;
+  candidate_count: number;
+  overall_average?: number | null;
+}
+
+export interface ProblemCandidateItem {
+  rank: number;
+  candidate_name: string;
+  candidate_org_title: string;
+  issue_count: number;
+  same_name_status: SameNameStatus;
+  missing_qualitative_count: number;
+  missing_quantitative_count: number;
+}
+
+export interface DataQualitySummary {
+  pending_same_name_count: number;
+  confirmed_same_name_count: number;
+  missing_qualitative_count: number;
+  missing_quantitative_count: number;
+  problem_candidates: ProblemCandidateItem[];
+}
+
+export interface ReportOverviewResponse {
+  reserve_category_options: string[];
+  overview_cards: OverviewCardMetric[];
+  ability_overview: AbilityReportItem[];
+  candidate_ranking: CandidateRankingItem[];
+  recommender_ranking: RecommenderRankingItem[];
+  data_quality: DataQualitySummary;
+}
+
 export type CandidateAiSummaryStatus = "not_generated" | "stale" | "ready" | "error";
 
 export interface CandidateAiAbilitySummary {

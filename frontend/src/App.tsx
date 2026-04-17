@@ -1,4 +1,4 @@
-import { DatabaseOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
+import { BarChartOutlined, DatabaseOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
 import { Button, Layout, Menu, Spin, Typography } from "antd";
 import { Suspense, lazy, useState } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -8,6 +8,7 @@ const UploadPage = lazy(() => import("./pages/UploadPage"));
 const BatchDetailPage = lazy(() => import("./pages/BatchDetailPage"));
 const RecommendationListPage = lazy(() => import("./pages/RecommendationListPage"));
 const RecommendationDetailPage = lazy(() => import("./pages/RecommendationDetailPage"));
+const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 
 function RouteLoading() {
   return (
@@ -23,7 +24,11 @@ export default function App() {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
 
-  const selectedKey = location.pathname.startsWith("/recommendations") ? "/recommendations" : "/upload";
+  const selectedKey = location.pathname.startsWith("/reports")
+    ? "/reports"
+    : location.pathname.startsWith("/recommendations")
+      ? "/recommendations"
+      : "/upload";
 
   return (
     <Layout className="app-shell">
@@ -53,6 +58,7 @@ export default function App() {
           items={[
             { key: "/upload", icon: <InboxOutlined />, label: "上传与导入" },
             { key: "/recommendations", icon: <DatabaseOutlined />, label: "基础数据查询" },
+            { key: "/reports", icon: <BarChartOutlined />, label: "分析报表" },
           ]}
         />
         <Button
@@ -75,6 +81,7 @@ export default function App() {
               <Route path="/uploads/:batchId" element={<BatchDetailPage />} />
               <Route path="/recommendations" element={<RecommendationListPage />} />
               <Route path="/recommendations/:recordId" element={<RecommendationDetailPage />} />
+              <Route path="/reports" element={<ReportsPage />} />
             </Routes>
           </Suspense>
         </Content>

@@ -15,6 +15,7 @@ from app.schemas.recommendation import (
     CandidateSummaryStatsResponse,
     ConfirmSameNameRequest,
     MutationResultResponse,
+    ReportOverviewResponse,
     RecommendationDetail,
     RecommendationListResponse,
     RecommendationStatsResponse,
@@ -25,6 +26,7 @@ from app.services.export_service import build_candidate_summary_export_workbook,
 from app.services.import_service import (
     confirm_candidate_same_name,
     get_candidate_summary_stats,
+    get_reports_overview,
     get_recommendation_detail,
     get_recommendation_stats,
     list_candidate_summaries,
@@ -89,6 +91,15 @@ def get_candidate_summaries(
 def get_candidate_summaries_stats(db: Session = Depends(get_db)) -> CandidateSummaryStatsResponse:
     stats = get_candidate_summary_stats(db)
     return CandidateSummaryStatsResponse(**stats)
+
+
+@router.get("/reports/overview", response_model=ReportOverviewResponse)
+def get_reports_overview_data(
+    reserve_category: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> ReportOverviewResponse:
+    report = get_reports_overview(db, reserve_category=reserve_category)
+    return ReportOverviewResponse(**report)
 
 
 @router.get("/candidate-summaries/export")

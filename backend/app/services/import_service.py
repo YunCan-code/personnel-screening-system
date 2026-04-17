@@ -61,6 +61,15 @@ QUANTITATIVE_OVERVIEW_FIELDS = [
     ("title_quant", "职称技能"),
     ("exp_quant", "岗位经历"),
 ]
+ABILITY_LABELS = {
+    "prof": "职业素养",
+    "comp": "专业能力",
+    "innov": "创新能力",
+    "manage": "管理能力",
+    "title": "职称技能",
+    "exp": "岗位经历",
+}
+REPORT_TOP_LIMIT = 10
 DUPLICATE_RECOMMENDATION_PAIR_REASON = "同一推荐人不能重复推荐同一被推荐人"
 
 
@@ -137,9 +146,9 @@ def refresh_upload_batch_statuses(db: Session) -> int:
         .order_by(UploadBatch.uploaded_at.asc(), UploadBatch.id.asc())
     ).all()
 
-    changed_batches = 0
     seen_exact_fingerprints: set[str] = set()
     seen_recommendation_pairs: set[str] = set()
+    changed_batches = 0
 
     for batch in batches:
         snapshots = sorted(batch.snapshots, key=lambda item: (item.row_number, item.id))
@@ -182,7 +191,11 @@ def refresh_upload_batch_statuses(db: Session) -> int:
                 next_failure_reason = DUPLICATE_RECOMMENDATION_PAIR_REASON
                 snapshot.exact_duplicate_record_id = None
             else:
-                next_status = SnapshotStatus.INSERTED_WITH_WARNING if snapshot.status == SnapshotStatus.INSERTED_WITH_WARNING else SnapshotStatus.INSERTED
+                next_status = (
+                    SnapshotStatus.INSERTED_WITH_WARNING
+                    if snapshot.status == SnapshotStatus.INSERTED_WITH_WARNING
+                    else SnapshotStatus.INSERTED
+                )
                 next_failure_reason = None
 
             if snapshot.status != next_status or snapshot.failure_reason != next_failure_reason:
@@ -205,9 +218,20 @@ def refresh_upload_batch_statuses(db: Session) -> int:
             if next_status == SnapshotStatus.INSERTED_WITH_WARNING:
                 suspected_duplicate_count += 1
 
-        next_batch_status = BatchStatus.COMPLETED if exact_duplicate_count == 0 and suspected_duplicate_count == 0 and failed_count == 0 else BatchStatus.COMPLETED_WITH_WARNINGS
+        next_batch_status = (
+            BatchStatus.COMPLETED
+            if exact_duplicate_count == 0 and suspected_duplicate_count == 0 and failed_count == 0
+            else BatchStatus.COMPLETED_WITH_WARNINGS
+        )
 
-        if batch.total_rows != len(snapshots) or batch.inserted_rows != inserted_count or batch.exact_duplicate_rows != exact_duplicate_count or batch.suspected_duplicate_rows != suspected_duplicate_count or batch.failed_rows != failed_count or batch.status != next_batch_status:
+        if (
+            batch.total_rows != len(snapshots)
+            or batch.inserted_rows != inserted_count
+            or batch.exact_duplicate_rows != exact_duplicate_count
+            or batch.suspected_duplicate_rows != suspected_duplicate_count
+            or batch.failed_rows != failed_count
+            or batch.status != next_batch_status
+        ):
             batch.total_rows = len(snapshots)
             batch.inserted_rows = inserted_count
             batch.exact_duplicate_rows = exact_duplicate_count
@@ -290,6 +314,42 @@ def _build_org_titles_signature(org_titles: list[str]) -> str:
     return "|".join(normalized)
 
 
+def _get_quantitative_level(score: float) -> str:
+    if score >= 9:
+        return "excellent"
+    if score >= 7:
+        return "good"
+    return "average"
+
+
+def _compute_summary_overall_average(summary: dict) -> float | None:
+    averages = [
+        summary[ability_key]["quantitative"]["average"]
+        for ability_key in ABILITY_FIELD_MAP
+        if summary[ability_key]["quantitative"]["average"] is not None
+    ]
+    if not averages:
+        return None
+    return round(sum(averages) / len(averages), 1)
+
+
+def _get_same_name_status(summary: dict) -> str:
+    if not summary["same_name_conflict"]:
+        return "normal"
+    return "confirmed" if summary["same_name_confirmed"] else "pending"
+
+
+def _count_missing_ability_fields(summary: dict) -> tuple[int, int]:
+    missing_qualitative_count = 0
+    missing_quantitative_count = 0
+    for ability_key in ABILITY_FIELD_MAP:
+        if summary[ability_key]["qualitative"]["filled_count"] == 0:
+            missing_qualitative_count += 1
+        if summary[ability_key]["quantitative"]["score_count"] == 0:
+            missing_quantitative_count += 1
+    return missing_qualitative_count, missing_quantitative_count
+
+
 def _build_ability_summary(records: list[RecommendationRecord], qual_field: str, quant_field: str) -> dict:
     qualitative_items: list[dict[str, str]] = []
     quantitative_items: list[dict[str, str | float]] = []
@@ -329,6 +389,70 @@ def _build_ability_summary(records: list[RecommendationRecord], qual_field: str,
             "items": quantitative_items,
         },
     }
+
+
+def _query_recommendation_records(
+    db: Session,
+    *,
+    reserve_category: str | None = None,
+    with_batch: bool = False,
+) -> list[RecommendationRecord]:
+    statement = select(RecommendationRecord)
+    if with_batch:
+        statement = statement.options(selectinload(RecommendationRecord.batch))
+    statement = statement.order_by(RecommendationRecord.id.desc())
+    if reserve_category:
+        statement = statement.where(RecommendationRecord.reserve_category == reserve_category.strip())
+    return db.scalars(statement).all()
+
+
+def _build_recommender_ranking(records: list[RecommendationRecord]) -> list[dict]:
+    grouped: dict[tuple[str, str], dict] = {}
+
+    for record in records:
+        key = (record.recommender_name, record.recommender_org_title)
+        current = grouped.setdefault(
+            key,
+            {
+                "recommender_name": record.recommender_name,
+                "recommender_org_title": record.recommender_org_title,
+                "record_count": 0,
+                "candidate_keys": set(),
+                "scores": [],
+            },
+        )
+        current["record_count"] += 1
+        current["candidate_keys"].add((record.candidate_name, record.candidate_org_title))
+        for _, (_, quant_field) in ABILITY_FIELD_MAP.items():
+            score = _parse_quantitative_score(getattr(record, quant_field))
+            if score is not None:
+                current["scores"].append(score)
+
+    ranking = []
+    for item in grouped.values():
+        scores = item["scores"]
+        ranking.append(
+            {
+                "recommender_name": item["recommender_name"],
+                "recommender_org_title": item["recommender_org_title"],
+                "record_count": item["record_count"],
+                "candidate_count": len(item["candidate_keys"]),
+                "overall_average": round(sum(scores) / len(scores), 1) if scores else None,
+            }
+        )
+
+    ranking.sort(
+        key=lambda item: (
+            -item["record_count"],
+            -(item["candidate_count"]),
+            -(item["overall_average"] if item["overall_average"] is not None else -1),
+            item["recommender_name"],
+        )
+    )
+
+    for index, item in enumerate(ranking[:REPORT_TOP_LIMIT], start=1):
+        item["rank"] = index
+    return ranking[:REPORT_TOP_LIMIT]
 
 
 def _aggregate_candidate_summaries(
@@ -877,6 +1001,169 @@ def get_candidate_summary_stats(db: Session) -> dict:
     }
 
 
+def get_reports_overview(db: Session, *, reserve_category: str | None = None) -> dict:
+    all_records = _query_recommendation_records(db)
+    filtered_records = _query_recommendation_records(db, reserve_category=reserve_category, with_batch=True)
+    confirmation_names = {record.candidate_name for record in filtered_records}
+    confirmations = (
+        {
+            item.candidate_name: item
+            for item in db.scalars(
+                select(CandidateSameNameConfirmation).where(CandidateSameNameConfirmation.candidate_name.in_(confirmation_names))
+            ).all()
+        }
+        if confirmation_names
+        else {}
+    )
+    candidate_summaries = _aggregate_candidate_summaries(filtered_records, confirmations=confirmations)
+
+    unique_candidates = len(candidate_summaries)
+    total_records = len(filtered_records)
+    unique_recommenders = len({(record.recommender_name, record.recommender_org_title) for record in filtered_records})
+    pending_same_name_count = sum(
+        1 for summary in candidate_summaries if summary["same_name_conflict"] and not summary["same_name_confirmed"]
+    )
+    confirmed_same_name_count = sum(1 for summary in candidate_summaries if summary["same_name_confirmed"])
+
+    ability_overview: list[dict] = []
+    for ability_key, (_, quant_field) in ABILITY_FIELD_MAP.items():
+        scores = [
+            score for score in (_parse_quantitative_score(getattr(record, quant_field)) for record in filtered_records) if score is not None
+        ]
+        level_counts = {"excellent": 0, "good": 0, "average": 0}
+        for score in scores:
+            level_counts[_get_quantitative_level(score)] += 1
+        ability_overview.append(
+            {
+                "key": ability_key,
+                "label": ABILITY_LABELS[ability_key],
+                "average": round(sum(scores) / len(scores), 1) if scores else None,
+                "score_count": len(scores),
+                "levels": [
+                    {"level_key": "excellent", "label": "优秀", "count": level_counts["excellent"]},
+                    {"level_key": "good", "label": "良好", "count": level_counts["good"]},
+                    {"level_key": "average", "label": "一般", "count": level_counts["average"]},
+                ],
+            }
+        )
+
+    candidate_ranking = []
+    for summary in candidate_summaries:
+        candidate_ranking.append(
+            {
+                "candidate_name": summary["candidate_name"],
+                "candidate_org_title": summary["candidate_org_title"],
+                "reserve_categories": summary["reserve_categories"],
+                "recommender_count": summary["recommender_count"],
+                "overall_average": _compute_summary_overall_average(summary),
+                "same_name_status": _get_same_name_status(summary),
+                "latest_created_at": summary["latest_created_at"],
+            }
+        )
+    candidate_ranking.sort(
+        key=lambda item: (
+            -item["recommender_count"],
+            -(item["overall_average"] if item["overall_average"] is not None else -1),
+            -item["latest_created_at"].timestamp(),
+        )
+    )
+    for index, item in enumerate(candidate_ranking[:REPORT_TOP_LIMIT], start=1):
+        item["rank"] = index
+    candidate_ranking = candidate_ranking[:REPORT_TOP_LIMIT]
+
+    recommender_ranking = _build_recommender_ranking(filtered_records)
+
+    problem_candidates = []
+    missing_qualitative_count = 0
+    missing_quantitative_count = 0
+    for summary in candidate_summaries:
+        missing_qualitative_fields, missing_quantitative_fields = _count_missing_ability_fields(summary)
+        if missing_qualitative_fields > 0:
+            missing_qualitative_count += 1
+        if missing_quantitative_fields > 0:
+            missing_quantitative_count += 1
+        issue_count = missing_qualitative_fields + missing_quantitative_fields
+        if summary["same_name_conflict"]:
+            issue_count += 1
+        if issue_count == 0:
+            continue
+        problem_candidates.append(
+            {
+                "candidate_name": summary["candidate_name"],
+                "candidate_org_title": summary["candidate_org_title"],
+                "issue_count": issue_count,
+                "same_name_status": _get_same_name_status(summary),
+                "missing_qualitative_count": missing_qualitative_fields,
+                "missing_quantitative_count": missing_quantitative_fields,
+            }
+        )
+    problem_candidates.sort(
+        key=lambda item: (
+            -item["issue_count"],
+            -item["missing_qualitative_count"],
+            -item["missing_quantitative_count"],
+            item["candidate_name"],
+        )
+    )
+    for index, item in enumerate(problem_candidates[:REPORT_TOP_LIMIT], start=1):
+        item["rank"] = index
+    problem_candidates = problem_candidates[:REPORT_TOP_LIMIT]
+
+    reserve_category_options = _unique_preserve_order([record.reserve_category for record in all_records])
+    average_per_candidate = round(total_records / unique_candidates, 1) if unique_candidates else 0.0
+
+    return {
+        "reserve_category_options": reserve_category_options,
+        "overview_cards": [
+            {
+                "key": "unique_candidates",
+                "label": "被推荐人数量",
+                "value": float(unique_candidates),
+                "suffix": "人",
+                "description": "按姓名 + 单位与职务去重",
+            },
+            {
+                "key": "recommendation_records",
+                "label": "推荐记录数",
+                "value": float(total_records),
+                "suffix": "条",
+                "description": "当前筛选范围内的原始推荐记录",
+            },
+            {
+                "key": "unique_recommenders",
+                "label": "推荐人数量",
+                "value": float(unique_recommenders),
+                "suffix": "人",
+                "description": "按推荐人姓名 + 单位与职务去重",
+            },
+            {
+                "key": "average_per_candidate",
+                "label": "平均每人被推荐次数",
+                "value": average_per_candidate,
+                "suffix": "次",
+                "description": "推荐记录数 / 去重被推荐人数",
+            },
+            {
+                "key": "pending_same_name",
+                "label": "待核实重名人数",
+                "value": float(pending_same_name_count),
+                "suffix": "人",
+                "description": "同名但单位与职务待核实",
+            },
+        ],
+        "ability_overview": ability_overview,
+        "candidate_ranking": candidate_ranking,
+        "recommender_ranking": recommender_ranking,
+        "data_quality": {
+            "pending_same_name_count": pending_same_name_count,
+            "confirmed_same_name_count": confirmed_same_name_count,
+            "missing_qualitative_count": missing_qualitative_count,
+            "missing_quantitative_count": missing_quantitative_count,
+            "problem_candidates": problem_candidates,
+        },
+    }
+
+
 def update_candidate_org_title_for_summary(
     db: Session,
     *,
@@ -1025,4 +1312,3 @@ def delete_upload_batch(db: Session, batch_id: int) -> bool:
     db.delete(batch)
     db.commit()
     return True
-

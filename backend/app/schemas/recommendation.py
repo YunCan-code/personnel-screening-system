@@ -148,6 +148,75 @@ class CandidateSummaryStatsResponse(BaseModel):
     metric_4: int = 0
 
 
+class OverviewCardMetric(BaseModel):
+    key: str
+    label: str
+    value: float
+    suffix: str | None = None
+    description: str | None = None
+
+
+class AbilityLevelDistributionItem(BaseModel):
+    level_key: Literal["excellent", "good", "average"]
+    label: str
+    count: int
+
+
+class AbilityReportItem(BaseModel):
+    key: str
+    label: str
+    average: float | None = None
+    score_count: int
+    levels: list[AbilityLevelDistributionItem]
+
+
+class CandidateRankingItem(BaseModel):
+    rank: int
+    candidate_name: str
+    candidate_org_title: str
+    reserve_categories: list[str]
+    recommender_count: int
+    overall_average: float | None = None
+    same_name_status: Literal["normal", "pending", "confirmed"]
+    latest_created_at: datetime
+
+
+class RecommenderRankingItem(BaseModel):
+    rank: int
+    recommender_name: str
+    recommender_org_title: str
+    record_count: int
+    candidate_count: int
+    overall_average: float | None = None
+
+
+class ProblemCandidateItem(BaseModel):
+    rank: int
+    candidate_name: str
+    candidate_org_title: str
+    issue_count: int
+    same_name_status: Literal["normal", "pending", "confirmed"]
+    missing_qualitative_count: int
+    missing_quantitative_count: int
+
+
+class DataQualitySummary(BaseModel):
+    pending_same_name_count: int
+    confirmed_same_name_count: int
+    missing_qualitative_count: int
+    missing_quantitative_count: int
+    problem_candidates: list[ProblemCandidateItem] = []
+
+
+class ReportOverviewResponse(BaseModel):
+    reserve_category_options: list[str] = []
+    overview_cards: list[OverviewCardMetric]
+    ability_overview: list[AbilityReportItem]
+    candidate_ranking: list[CandidateRankingItem]
+    recommender_ranking: list[RecommenderRankingItem]
+    data_quality: DataQualitySummary
+
+
 class CandidateAiAbilitySummary(BaseModel):
     has_enough_text: bool
     strengths: str

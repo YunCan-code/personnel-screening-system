@@ -4,6 +4,7 @@ import type {
   CandidateSummaryListResponse,
   CandidateSummaryStatsResponse,
   MutationResultResponse,
+  ReportOverviewResponse,
   RecommendationDetail,
   RecommendationListResponse,
   RecommendationStatsResponse,
@@ -60,6 +61,11 @@ export async function getCandidateSummaries(params: Record<string, unknown>) {
 
 export async function getCandidateSummaryStats() {
   const { data } = await client.get<CandidateSummaryStatsResponse>("/api/recommendations/candidate-summaries/stats");
+  return data;
+}
+
+export async function getReportOverview(params: { reserve_category?: string }) {
+  const { data } = await client.get<ReportOverviewResponse>("/api/recommendations/reports/overview", { params });
   return data;
 }
 

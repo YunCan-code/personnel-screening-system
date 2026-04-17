@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+pytest-cache-files-*/
 
 # Node
 node_modules/
@@ -21,3 +22,10 @@ vite.config.d.ts
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Local project files
+doc/
+样例文档/
+.specstory/
+CLAUDE.md
+.cursorindexingignore
