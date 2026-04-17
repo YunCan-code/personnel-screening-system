@@ -349,7 +349,7 @@ export default function UploadPage() {
                 <FileAddOutlined />
               </p>
               <p className="ant-upload-text">点击选择多个 `.xlsx` 文件，或直接拖拽文件/文件夹到这里</p>
-              <p className="ant-upload-hint">系统会逐个上传并分析，先做文件哈希查重，再做业务规则校验。</p>
+              <p className="ant-upload-hint">系统会逐个上传并分析，先做文件哈希查重，再做业务规则校验；同一推荐人不能重复推荐同一被推荐人。</p>
             </Upload.Dragger>
           </Form.Item>
           <input

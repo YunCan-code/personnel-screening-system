@@ -61,6 +61,7 @@ QUANTITATIVE_OVERVIEW_FIELDS = [
     ("title_quant", "职称技能"),
     ("exp_quant", "岗位经历"),
 ]
+DUPLICATE_RECOMMENDATION_PAIR_REASON = "同一推荐人不能重复推荐同一被推荐人"
 
 
 def _find_same_name_conflicts(
@@ -77,6 +78,152 @@ def _find_same_name_conflicts(
         )
         .order_by(RecommendationRecord.id.asc())
     ).all()
+
+
+def _build_recommendation_pair_fingerprint(data: dict[str, object]) -> str:
+    parts = [
+        normalize_text(data.get("recommender_name")),
+        normalize_text(data.get("recommender_org_title")),
+        normalize_text(data.get("candidate_name")),
+        normalize_text(data.get("candidate_org_title")),
+    ]
+    return "|".join(parts)
+
+
+def _find_existing_recommendation_pair(
+    db: Session,
+    *,
+    normalized_data: dict[str, str],
+) -> RecommendationRecord | None:
+    return db.scalar(
+        select(RecommendationRecord)
+        .where(
+            RecommendationRecord.recommender_name == normalized_data["recommender_name"],
+            RecommendationRecord.recommender_org_title == normalized_data["recommender_org_title"],
+            RecommendationRecord.candidate_name == normalized_data["candidate_name"],
+            RecommendationRecord.candidate_org_title == normalized_data["candidate_org_title"],
+        )
+        .order_by(RecommendationRecord.id.asc())
+    )
+
+
+def _normalize_snapshot_data(snapshot: RecordRawSnapshot) -> dict[str, str]:
+    if snapshot.normalized_data:
+        return dict(snapshot.normalized_data)
+
+    raw_data = snapshot.raw_data or {}
+    normalized_data = {
+        "recommender_name": normalize_text(raw_data.get("recommender_name")),
+        "recommender_org_title": normalize_text(raw_data.get("recommender_org_title")),
+        "reserve_category": normalize_text(raw_data.get("reserve_category")),
+        "candidate_name": normalize_text(raw_data.get("candidate_name")),
+        "candidate_org_title": normalize_text(raw_data.get("candidate_org_title")),
+        "recorded_at": normalize_datetime_value(raw_data.get("recorded_at")),
+    }
+    for ability_key, (qual_field, quant_field) in ABILITY_FIELD_MAP.items():
+        normalized_data[qual_field] = normalize_text(raw_data.get(qual_field))
+        normalized_data[quant_field] = normalize_text(raw_data.get(quant_field))
+    normalized_data["recorder_name"] = normalize_text(raw_data.get("recorder_name"))
+    normalized_data["remark"] = normalize_text(raw_data.get("remark"))
+    normalized_data["sequence_number"] = normalize_text(raw_data.get("sequence_number"))
+    return normalized_data
+
+
+def refresh_upload_batch_statuses(db: Session) -> int:
+    batches = db.scalars(
+        select(UploadBatch)
+        .options(selectinload(UploadBatch.snapshots))
+        .where(UploadBatch.status != BatchStatus.DUPLICATE_FILE)
+        .order_by(UploadBatch.uploaded_at.asc(), UploadBatch.id.asc())
+    ).all()
+
+    changed_batches = 0
+    seen_exact_fingerprints: set[str] = set()
+    seen_recommendation_pairs: set[str] = set()
+
+    for batch in batches:
+        snapshots = sorted(batch.snapshots, key=lambda item: (item.row_number, item.id))
+        if not snapshots:
+            continue
+
+        batch_changed = False
+        inserted_count = 0
+        exact_duplicate_count = 0
+        suspected_duplicate_count = 0
+        failed_count = 0
+
+        for snapshot in snapshots:
+            normalized_data = _normalize_snapshot_data(snapshot)
+            missing_fields = _validate_required_fields(normalized_data)
+            invalid_quantitative_fields = _validate_quantitative_fields(normalized_data)
+            exact_fingerprint = build_exact_fingerprint(normalized_data)
+            recommendation_pair = _build_recommendation_pair_fingerprint(normalized_data)
+            is_existing_pair_failure = snapshot.failure_reason == DUPLICATE_RECOMMENDATION_PAIR_REASON
+
+            next_status = snapshot.status
+            next_failure_reason = snapshot.failure_reason
+
+            if missing_fields:
+                next_status = SnapshotStatus.FAILED
+                next_failure_reason = f"关键字段缺失: {', '.join(missing_fields)}"
+            elif invalid_quantitative_fields:
+                next_status = SnapshotStatus.FAILED
+                next_failure_reason = (
+                    "定量评价必须为 0 到 10 之间的数字: "
+                    f"{', '.join(invalid_quantitative_fields)}"
+                )
+            elif snapshot.status == SnapshotStatus.EXACT_DUPLICATE or exact_fingerprint in seen_exact_fingerprints:
+                next_status = SnapshotStatus.EXACT_DUPLICATE
+                next_failure_reason = None
+            elif snapshot.status == SnapshotStatus.FAILED and not is_existing_pair_failure:
+                next_status = SnapshotStatus.FAILED
+            elif recommendation_pair in seen_recommendation_pairs:
+                next_status = SnapshotStatus.FAILED
+                next_failure_reason = DUPLICATE_RECOMMENDATION_PAIR_REASON
+                snapshot.exact_duplicate_record_id = None
+            else:
+                next_status = SnapshotStatus.INSERTED_WITH_WARNING if snapshot.status == SnapshotStatus.INSERTED_WITH_WARNING else SnapshotStatus.INSERTED
+                next_failure_reason = None
+
+            if snapshot.status != next_status or snapshot.failure_reason != next_failure_reason:
+                snapshot.status = next_status
+                snapshot.failure_reason = next_failure_reason
+                batch_changed = True
+
+            if next_status == SnapshotStatus.EXACT_DUPLICATE:
+                exact_duplicate_count += 1
+                continue
+
+            if next_status == SnapshotStatus.FAILED:
+                failed_count += 1
+                continue
+
+            inserted_count += 1
+            seen_exact_fingerprints.add(exact_fingerprint)
+            seen_recommendation_pairs.add(recommendation_pair)
+
+            if next_status == SnapshotStatus.INSERTED_WITH_WARNING:
+                suspected_duplicate_count += 1
+
+        next_batch_status = BatchStatus.COMPLETED if exact_duplicate_count == 0 and suspected_duplicate_count == 0 and failed_count == 0 else BatchStatus.COMPLETED_WITH_WARNINGS
+
+        if batch.total_rows != len(snapshots) or batch.inserted_rows != inserted_count or batch.exact_duplicate_rows != exact_duplicate_count or batch.suspected_duplicate_rows != suspected_duplicate_count or batch.failed_rows != failed_count or batch.status != next_batch_status:
+            batch.total_rows = len(snapshots)
+            batch.inserted_rows = inserted_count
+            batch.exact_duplicate_rows = exact_duplicate_count
+            batch.suspected_duplicate_rows = suspected_duplicate_count
+            batch.failed_rows = failed_count
+            batch.status = next_batch_status
+            batch_changed = True
+
+        if batch_changed:
+            db.add(batch)
+            changed_batches += 1
+
+    if changed_batches:
+        db.commit()
+
+    return changed_batches
 
 
 def _build_snapshot(
@@ -425,6 +572,20 @@ def import_excel_file(db: Session, *, file_name: str, file_bytes: bytes, uploade
                     status=SnapshotStatus.EXACT_DUPLICATE,
                     normalized_data=normalized_data,
                     exact_duplicate_record_id=exact_match.id,
+                )
+            )
+            continue
+
+        recommendation_pair_match = _find_existing_recommendation_pair(db, normalized_data=normalized_data)
+        if recommendation_pair_match:
+            failed_count += 1
+            db.add(
+                _build_snapshot(
+                    batch_id=batch.id,
+                    parsed_row=parsed_row,
+                    status=SnapshotStatus.FAILED,
+                    normalized_data=normalized_data,
+                    failure_reason=DUPLICATE_RECOMMENDATION_PAIR_REASON,
                 )
             )
             continue
@@ -864,3 +1025,4 @@ def delete_upload_batch(db: Session, batch_id: int) -> bool:
     db.delete(batch)
     db.commit()
     return True
+

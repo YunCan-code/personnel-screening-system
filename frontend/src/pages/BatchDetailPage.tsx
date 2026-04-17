@@ -21,8 +21,8 @@ const statusLabel: Record<string, string> = {
   inserted: "已插入",
   inserted_with_warning: "已插入（疑似重名）",
   exact_duplicate: "精确重复",
-  failed: "处理失败",
-  failed_row: "处理失败",
+  failed: "校验失败",
+  failed_row: "校验失败",
 };
 
 export default function BatchDetailPage() {

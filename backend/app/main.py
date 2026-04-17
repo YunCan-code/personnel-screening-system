@@ -5,7 +5,8 @@ from app.api.recommendations import router as recommendations_router
 from app.api.uploads import router as uploads_router
 from app.core.config import settings
 from app.db.base import Base
-from app.db.session import engine
+from app.db.session import SessionLocal, engine
+from app.services.import_service import refresh_upload_batch_statuses
 
 app = FastAPI(title=settings.app_name)
 
@@ -21,6 +22,11 @@ app.add_middleware(
 @app.on_event("startup")
 def on_startup() -> None:
     Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        refresh_upload_batch_statuses(db)
+    finally:
+        db.close()
 
 
 @app.get("/health")
