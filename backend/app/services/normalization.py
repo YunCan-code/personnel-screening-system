@@ -47,7 +47,5 @@ def build_exact_fingerprint(data: dict) -> str:
 def build_suspected_fingerprint(data: dict) -> str:
     parts = [
         normalize_text(data.get("candidate_name")),
-        normalize_text(data.get("candidate_org_title")),
-        normalize_text(data.get("reserve_category")),
     ]
     return "|".join(parts)

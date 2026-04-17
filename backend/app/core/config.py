@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     export_filename: str = "recommendations_export.xlsx"
     template_version: str = "fixed-template-v1"
+    ai_enabled: bool = False
+    ai_api_key: str | None = None
+    ai_base_url: str | None = None
+    ai_model: str | None = None
+    ai_timeout_seconds: int = 30
 
 
 settings = Settings()

@@ -29,7 +29,16 @@ async def upload_excel(
         status=batch.status.value,
         duplicate_file=duplicate_file,
         duplicate_of_batch_id=batch.duplicate_of_batch_id,
-        message="文件已判定为重复上传" if duplicate_file else "文件上传并分析完成",
+        total_rows=batch.total_rows or 0,
+        inserted_rows=batch.inserted_rows or 0,
+        exact_duplicate_rows=batch.exact_duplicate_rows or 0,
+        suspected_duplicate_rows=batch.suspected_duplicate_rows or 0,
+        failed_rows=batch.failed_rows or 0,
+        message=(
+            "文件已判定为重复上传"
+            if duplicate_file
+            else "文件上传并分析完成"
+        ),
     )
 
 

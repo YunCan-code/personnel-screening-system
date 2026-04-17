@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -61,6 +62,9 @@ class SummarySourceRecord(BaseModel):
     recommender_name: str
     recommender_org_title: str
     candidate_org_title: str
+    recorder_name: str | None = None
+    recorded_at: str | None = None
+    remark: str | None = None
 
 
 class SameNameRelatedSummary(BaseModel):
@@ -106,6 +110,9 @@ class CandidateSummary(BaseModel):
     reserve_categories: list[str]
     recommender_count: int
     recommenders: list[RecommenderBrief]
+    recorder_names: list[str]
+    recorded_at_values: list[str]
+    remarks: list[str]
     source_records: list[SummarySourceRecord]
     prof: AbilitySummary
     comp: AbilitySummary
@@ -126,11 +133,56 @@ class CandidateSummaryListResponse(BaseModel):
     total: int
 
 
+class QuantitativeOverviewItem(BaseModel):
+    key: str
+    label: str
+    average: float | None = None
+    score_count: int
+
+
 class CandidateSummaryStatsResponse(BaseModel):
     unique_candidates: int
     unique_recommenders: int
+    quantitative_overview: list[QuantitativeOverviewItem] = []
     metric_3: int = 0
     metric_4: int = 0
+
+
+class CandidateAiAbilitySummary(BaseModel):
+    has_enough_text: bool
+    strengths: str
+    risks: str
+    conclusion: str
+
+
+class CandidateAiOverallSummary(BaseModel):
+    has_enough_text: bool
+    strengths: str
+    risks: str
+    recommendation: str
+
+
+class CandidateAiSummaryPayload(BaseModel):
+    prof: CandidateAiAbilitySummary
+    comp: CandidateAiAbilitySummary
+    innov: CandidateAiAbilitySummary
+    manage: CandidateAiAbilitySummary
+    title: CandidateAiAbilitySummary
+    exp: CandidateAiAbilitySummary
+    overall: CandidateAiOverallSummary
+
+
+class CandidateAiSummaryResponse(BaseModel):
+    status: Literal["not_generated", "stale", "ready", "error"]
+    enabled: bool
+    candidate_name: str
+    candidate_org_title: str
+    latest_record_id: int
+    is_stale: bool = False
+    generated_at: datetime | None = None
+    model_name: str | None = None
+    error_message: str | None = None
+    summary: CandidateAiSummaryPayload | None = None
 
 
 class UpdateCandidateOrgTitleRequest(BaseModel):

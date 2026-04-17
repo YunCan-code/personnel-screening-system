@@ -33,6 +33,11 @@ class UploadResponse(BaseModel):
     status: str
     duplicate_file: bool
     duplicate_of_batch_id: int | None = None
+    total_rows: int = 0
+    inserted_rows: int = 0
+    exact_duplicate_rows: int = 0
+    suspected_duplicate_rows: int = 0
+    failed_rows: int = 0
     message: str
 
 

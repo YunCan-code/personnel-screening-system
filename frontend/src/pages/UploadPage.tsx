@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Card, Form, Input, Modal, Space, Table, Tag, Typography, Upload, message } from "antd";
 import type { RcFile, UploadFile, UploadProps } from "antd/es/upload/interface";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { getUploadBatches, getUploadStats, uploadWorkbook, deleteUploadBatch } from "../api/client";
@@ -49,18 +49,51 @@ const metricCards = [
   },
 ];
 
-const uploadStatusMeta: Record<string, { color: string; label: string }> = {
-  processing: { color: "blue", label: "处理中" },
-  completed: { color: "green", label: "已完成" },
-  completed_with_warnings: { color: "orange", label: "有提醒" },
-  failed: { color: "red", label: "失败" },
-  duplicate_file: { color: "gold", label: "重复文件" },
-};
+interface UploadSummaryState {
+  total: number;
+  success: number;
+  duplicate: number;
+  failed: number;
+  warned: number;
+  latestBatchId?: number;
+  latestStatus?: string;
+}
+
+function getBatchStatusDisplay(batch: Pick<UploadBatchSummary, "status" | "failed_rows" | "suspected_duplicate_rows">) {
+  if (batch.status === "completed_with_warnings") {
+    if (batch.failed_rows > 0 && batch.suspected_duplicate_rows > 0) {
+      return { color: "orange", label: "有提醒" };
+    }
+    if (batch.failed_rows > 0) {
+      return { color: "red", label: "有失败行" };
+    }
+    if (batch.suspected_duplicate_rows > 0) {
+      return { color: "orange", label: "有疑似重名" };
+    }
+    return { color: "orange", label: "有提醒" };
+  }
+
+  if (batch.status === "processing") {
+    return { color: "blue", label: "处理中" };
+  }
+  if (batch.status === "completed") {
+    return { color: "green", label: "已完成" };
+  }
+  if (batch.status === "failed") {
+    return { color: "red", label: "失败" };
+  }
+  if (batch.status === "duplicate_file") {
+    return { color: "gold", label: "重复文件" };
+  }
+
+  return { color: "default", label: batch.status };
+}
 
 export default function UploadPage() {
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<RcFile[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [lastResult, setLastResult] = useState<UploadResponse | null>(null);
+  const [submitProgress, setSubmitProgress] = useState({ current: 0, total: 0 });
+  const [lastSummary, setLastSummary] = useState<UploadSummaryState | null>(null);
   const [stats, setStats] = useState<UploadStatsResponse>({
     total_uploaded_files: 0,
     today_uploaded_files: 0,
@@ -75,6 +108,7 @@ export default function UploadPage() {
   const [pageSize, setPageSize] = useState(10);
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
   const [deleteBatchId, setDeleteBatchId] = useState<number | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const navigate = useNavigate();
 
   async function loadStats() {
@@ -110,43 +144,137 @@ export default function UploadPage() {
     loadBatches(page, pageSize, keyword);
   }, [page, pageSize, keyword]);
 
+  function isExcelFile(file: File) {
+    return file.name.toLowerCase().endsWith(".xlsx");
+  }
+
+  function buildFileKey(file: Pick<File, "name" | "size" | "lastModified">) {
+    return `${file.name}__${file.size}__${file.lastModified}`;
+  }
+
+  function mergeFiles(nextFiles: RcFile[]) {
+    setFiles((previous) => {
+      const merged = [...previous];
+      const existingKeys = new Set(previous.map((item) => buildFileKey(item)));
+
+      nextFiles.forEach((file) => {
+        if (!isExcelFile(file)) {
+          return;
+        }
+        const key = buildFileKey(file);
+        if (existingKeys.has(key)) {
+          return;
+        }
+        existingKeys.add(key);
+        merged.push(file);
+      });
+
+      return merged;
+    });
+  }
+
+  function removeFile(targetFile: UploadFile) {
+    setFiles((previous) => previous.filter((item) => buildFileKey(item) !== targetFile.uid));
+  }
+
   const uploadProps: UploadProps = {
-    maxCount: 1,
+    multiple: true,
     beforeUpload: (nextFile) => {
-      setFile(nextFile as RcFile);
+      if (!isExcelFile(nextFile as RcFile)) {
+        message.warning(`已跳过非 xlsx 文件：${nextFile.name}`);
+        return Upload.LIST_IGNORE;
+      }
+
+      mergeFiles([nextFile as RcFile]);
       return false;
     },
-    onRemove: () => setFile(null),
+    onRemove: (targetFile) => {
+      removeFile(targetFile);
+    },
     accept: ".xlsx",
-    fileList: file
-      ? [
-          {
-            uid: file.name,
-            name: file.name,
-            status: "done",
-          } as UploadFile,
-        ]
-      : [],
+    fileList: files.map(
+      (file) =>
+        ({
+          uid: buildFileKey(file),
+          name: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+          status: "done",
+        }) as UploadFile,
+    ),
   };
 
   async function handleSubmit() {
-    if (!file) {
-      message.warning("请先选择一个 xlsx 文件");
+    if (!files.length) {
+      message.warning("请先选择至少一个 xlsx 文件");
       return;
     }
 
     setSubmitting(true);
+    setSubmitProgress({ current: 0, total: files.length });
     try {
-      const result = await uploadWorkbook(file);
-      setLastResult(result);
-      message.success(result.message);
+      const results: UploadResponse[] = [];
+      let failedCount = 0;
+
+      for (const [index, file] of files.entries()) {
+        setSubmitProgress({ current: index + 1, total: files.length });
+        try {
+          const result = await uploadWorkbook(file);
+          results.push(result);
+        } catch {
+          failedCount += 1;
+        }
+      }
+
+      const duplicateCount = results.filter((item) => item.duplicate_file).length;
+      const warnedCount = results.filter(
+        (item) =>
+          !item.duplicate_file &&
+          (item.status === "completed_with_warnings" || item.failed_rows > 0 || item.suspected_duplicate_rows > 0),
+      ).length;
+      const successCount = results.length - duplicateCount - warnedCount;
+      const latestResult = results[results.length - 1];
+      setLastSummary({
+        total: files.length,
+        success: successCount,
+        duplicate: duplicateCount,
+        failed: failedCount,
+        warned: warnedCount,
+        latestBatchId: latestResult?.batch_id,
+        latestStatus: latestResult?.status,
+      });
+
+      if (failedCount === 0 && warnedCount === 0) {
+        message.success(`批量上传完成，共 ${files.length} 个文件，成功 ${successCount} 个，重复 ${duplicateCount} 个`);
+      } else {
+        message.warning(
+          `批量上传完成，共 ${files.length} 个文件，成功 ${successCount} 个，有提醒 ${warnedCount} 个，重复 ${duplicateCount} 个，请求失败 ${failedCount} 个`,
+        );
+      }
+
       await Promise.all([loadStats(), loadBatches(1, pageSize, keyword)]);
       setPage(1);
+      setFiles([]);
     } catch (error) {
       message.error("上传失败，请检查后端服务是否已启动");
     } finally {
       setSubmitting(false);
+      setSubmitProgress({ current: 0, total: 0 });
     }
+  }
+
+  function handlePickFolder() {
+    folderInputRef.current?.click();
+  }
+
+  function handleFolderSelected(event: ChangeEvent<HTMLInputElement>) {
+    const selectedFiles = Array.from(event.target.files || []).filter(isExcelFile) as RcFile[];
+    if (!selectedFiles.length) {
+      message.warning("所选文件夹中没有可上传的 xlsx 文件");
+      return;
+    }
+
+    mergeFiles(selectedFiles);
+    message.success(`已加入 ${selectedFiles.length} 个 xlsx 文件`);
+    event.target.value = "";
   }
 
   function handleDelete(batchId: number) {
@@ -220,13 +348,34 @@ export default function UploadPage() {
               <p className="ant-upload-drag-icon">
                 <FileAddOutlined />
               </p>
-              <p className="ant-upload-text">点击或拖拽 `.xlsx` 到这里</p>
-              <p className="ant-upload-hint">系统会先做文件哈希查重，再做按推荐记录的业务查重。</p>
+              <p className="ant-upload-text">点击选择多个 `.xlsx` 文件，或直接拖拽文件/文件夹到这里</p>
+              <p className="ant-upload-hint">系统会逐个上传并分析，先做文件哈希查重，再做业务规则校验。</p>
             </Upload.Dragger>
           </Form.Item>
-          <Button type="primary" size="large" loading={submitting} onClick={handleSubmit}>
-            开始上传与分析
-          </Button>
+          <input
+            ref={(node) => {
+              folderInputRef.current = node;
+              if (node) {
+                node.setAttribute("webkitdirectory", "");
+                node.setAttribute("directory", "");
+              }
+            }}
+            type="file"
+            multiple
+            style={{ display: "none" }}
+            onChange={handleFolderSelected}
+          />
+          <Space wrap>
+            <Button onClick={handlePickFolder}>选择文件夹中的 xlsx</Button>
+            <Button type="primary" size="large" loading={submitting} onClick={handleSubmit}>
+              {submitting && submitProgress.total
+                ? `批量上传中（${submitProgress.current}/${submitProgress.total}）`
+                : `开始上传与分析${files.length ? `（${files.length} 个文件）` : ""}`}
+            </Button>
+            {files.length ? (
+              <Typography.Text type="secondary">当前待上传：{files.length} 个文件</Typography.Text>
+            ) : null}
+          </Space>
         </Form>
       </Card>
 
@@ -267,6 +416,12 @@ export default function UploadPage() {
           scroll={{ x: 'max-content' }}
           columns={[
             {
+              title: "序号",
+              key: "index",
+              width: 90,
+              render: (_: unknown, __: UploadBatchSummary, index: number) => (page - 1) * pageSize + index + 1,
+            },
+            {
               title: "文件名",
               dataIndex: "file_name",
               render: (value: string, item: UploadBatchSummary) => <Link to={`/uploads/${item.id}`}>{value}</Link>,
@@ -282,13 +437,13 @@ export default function UploadPage() {
               dataIndex: "status",
               width: 150,
               render: (value: string, item: UploadBatchSummary) => {
-                const meta = uploadStatusMeta[value] || { color: "default", label: value };
+                const meta = getBatchStatusDisplay(item);
                 let tooltip = meta.label;
                 
                 if (value === "completed") {
                   tooltip = `已完成，共${item.total_rows}条记录，全部成功插入`;
                 } else if (value === "completed_with_warnings") {
-                  tooltip = `已完成，共${item.total_rows}条记录，插入${item.inserted_rows}条，精确重复${item.exact_duplicate_rows}条，可疑重复${item.suspected_duplicate_rows}条，失败${item.failed_rows}条`;
+                  tooltip = `已完成，共${item.total_rows}条记录，插入${item.inserted_rows}条，精确重复${item.exact_duplicate_rows}条，疑似重名${item.suspected_duplicate_rows}条，失败${item.failed_rows}条`;
                 } else if (value === "failed") {
                   tooltip = `处理失败: ${item.error_message || "未知错误"}`;
                 } else if (value === "duplicate_file") {
@@ -318,21 +473,28 @@ export default function UploadPage() {
         />
       </Card>
 
-      {lastResult ? (
+      {lastSummary ? (
         <Card className="surface-card" title="最近一次导入结果">
           <Space direction="vertical">
             <Typography.Text>
-              批次 ID：<strong>{lastResult.batch_id}</strong>
+              本次批量：<strong>{lastSummary.total}</strong> 个文件
             </Typography.Text>
             <Typography.Text>
-              处理状态：<strong>{lastResult.status}</strong>
+              成功导入：<strong>{lastSummary.success}</strong> 个，有提醒：<strong>{lastSummary.warned}</strong> 个，重复文件：<strong>{lastSummary.duplicate}</strong> 个，请求失败：<strong>{lastSummary.failed}</strong> 个
             </Typography.Text>
-            <Typography.Text>
-              判定结果：{lastResult.duplicate_file ? "文件重复上传，已拦截" : "已进入批次结果页查看明细"}
-            </Typography.Text>
-            <Button icon={<CheckCircleOutlined />} onClick={() => navigate(`/uploads/${lastResult.batch_id}`)}>
-              打开批次详情
-            </Button>
+            {lastSummary.latestBatchId ? (
+              <>
+                <Typography.Text>
+                  最近一个批次 ID：<strong>{lastSummary.latestBatchId}</strong>
+                </Typography.Text>
+                <Typography.Text>
+                  最近一个批次状态：<strong>{lastSummary.latestStatus}</strong>
+                </Typography.Text>
+                <Button icon={<CheckCircleOutlined />} onClick={() => navigate(`/uploads/${lastSummary.latestBatchId}`)}>
+                  打开最近一个批次详情
+                </Button>
+              </>
+            ) : null}
           </Space>
         </Card>
       ) : null}

@@ -1,5 +1,6 @@
 import axios from "axios";
 import type {
+  CandidateAiSummaryResponse,
   CandidateSummaryListResponse,
   CandidateSummaryStatsResponse,
   MutationResultResponse,
@@ -59,6 +60,27 @@ export async function getCandidateSummaries(params: Record<string, unknown>) {
 
 export async function getCandidateSummaryStats() {
   const { data } = await client.get<CandidateSummaryStatsResponse>("/api/recommendations/candidate-summaries/stats");
+  return data;
+}
+
+export async function getCandidateAiSummary(recordId: string | number) {
+  const { data } = await client.get<CandidateAiSummaryResponse>(
+    `/api/recommendations/candidate-summaries/${recordId}/ai-summary`,
+  );
+  return data;
+}
+
+export async function generateCandidateAiSummary(recordId: string | number) {
+  const { data } = await client.post<CandidateAiSummaryResponse>(
+    `/api/recommendations/candidate-summaries/${recordId}/ai-summary`,
+  );
+  return data;
+}
+
+export async function regenerateCandidateAiSummary(recordId: string | number) {
+  const { data } = await client.post<CandidateAiSummaryResponse>(
+    `/api/recommendations/candidate-summaries/${recordId}/ai-summary/regenerate`,
+  );
   return data;
 }
 

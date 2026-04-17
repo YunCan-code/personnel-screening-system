@@ -43,6 +43,40 @@ ABILITY_FIELD_MAP = {
 }
 
 SCORE_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+MIN_QUANTITATIVE_SCORE = 0.0
+MAX_QUANTITATIVE_SCORE = 10.0
+QUANTITATIVE_FIELD_LABELS = {
+    "prof_quant": "职业素养定量评价",
+    "comp_quant": "专业能力定量评价",
+    "innov_quant": "创新能力定量评价",
+    "manage_quant": "管理能力定量评价",
+    "title_quant": "职称技能定量评价",
+    "exp_quant": "岗位经历定量评价",
+}
+QUANTITATIVE_OVERVIEW_FIELDS = [
+    ("prof_quant", "职业素养"),
+    ("comp_quant", "专业能力"),
+    ("innov_quant", "创新能力"),
+    ("manage_quant", "管理能力"),
+    ("title_quant", "职称技能"),
+    ("exp_quant", "岗位经历"),
+]
+
+
+def _find_same_name_conflicts(
+    db: Session,
+    *,
+    candidate_name: str,
+    candidate_org_title: str,
+) -> list[RecommendationRecord]:
+    return db.scalars(
+        select(RecommendationRecord)
+        .where(
+            RecommendationRecord.candidate_name == candidate_name,
+            RecommendationRecord.candidate_org_title != candidate_org_title,
+        )
+        .order_by(RecommendationRecord.id.asc())
+    ).all()
 
 
 def _build_snapshot(
@@ -88,7 +122,20 @@ def _parse_quantitative_score(value: str | None) -> float | None:
     text = normalize_text(value)
     if not text or not SCORE_RE.match(text):
         return None
-    return float(text)
+    score = float(text)
+    if score < MIN_QUANTITATIVE_SCORE or score > MAX_QUANTITATIVE_SCORE:
+        return None
+    return score
+
+
+def _validate_quantitative_fields(normalized_data: dict[str, str]) -> list[str]:
+    invalid_fields: list[str] = []
+    for field_name, label in QUANTITATIVE_FIELD_LABELS.items():
+        if not normalize_text(normalized_data.get(field_name)):
+            continue
+        if _parse_quantitative_score(normalized_data.get(field_name)) is None:
+            invalid_fields.append(label)
+    return invalid_fields
 
 
 def _build_org_titles_signature(org_titles: list[str]) -> str:
@@ -177,6 +224,9 @@ def _aggregate_candidate_summaries(
             "reserve_categories": _unique_preserve_order([record.reserve_category for record in group]),
             "recommender_count": len(recommender_items),
             "recommenders": recommender_items,
+            "recorder_names": _unique_preserve_order([normalize_text(record.recorder_name) for record in group]),
+            "recorded_at_values": _unique_preserve_order([normalize_text(record.recorded_at) for record in group]),
+            "remarks": _unique_preserve_order([normalize_text(record.remark) for record in group]),
             "source_records": [
                 {
                     "id": record.id,
@@ -186,6 +236,9 @@ def _aggregate_candidate_summaries(
                     "recommender_name": record.recommender_name,
                     "recommender_org_title": record.recommender_org_title,
                     "candidate_org_title": record.candidate_org_title,
+                    "recorder_name": record.recorder_name,
+                    "recorded_at": record.recorded_at,
+                    "remark": record.remark,
                 }
                 for record in group
             ],
@@ -338,6 +391,23 @@ def import_excel_file(db: Session, *, file_name: str, file_bytes: bytes, uploade
             )
             continue
 
+        invalid_quantitative_fields = _validate_quantitative_fields(normalized_data)
+        if invalid_quantitative_fields:
+            failed_count += 1
+            db.add(
+                _build_snapshot(
+                    batch_id=batch.id,
+                    parsed_row=parsed_row,
+                    status=SnapshotStatus.FAILED,
+                    normalized_data=normalized_data,
+                    failure_reason=(
+                        "定量评价必须为 0 到 10 之间的数字: "
+                        f"{', '.join(invalid_quantitative_fields)}"
+                    ),
+                )
+            )
+            continue
+
         exact_fingerprint = build_exact_fingerprint(normalized_data)
         suspected_fingerprint = build_suspected_fingerprint(normalized_data)
         normalized_data["exact_fingerprint"] = exact_fingerprint
@@ -359,11 +429,11 @@ def import_excel_file(db: Session, *, file_name: str, file_bytes: bytes, uploade
             )
             continue
 
-        suspected_matches = db.scalars(
-            select(RecommendationRecord)
-            .where(RecommendationRecord.suspected_fingerprint == suspected_fingerprint)
-            .order_by(RecommendationRecord.id.asc())
-        ).all()
+        suspected_matches = _find_same_name_conflicts(
+            db,
+            candidate_name=normalized_data["candidate_name"],
+            candidate_org_title=normalized_data["candidate_org_title"],
+        )
         suspected_ids = [record.id for record in suspected_matches]
         has_suspected_duplicate = bool(suspected_ids)
 
@@ -583,20 +653,64 @@ def list_candidate_summaries_for_export(
     return _aggregate_candidate_summaries(records, recommender_name=recommender_name, confirmations=confirmations)
 
 
-def get_candidate_summary_stats(db: Session) -> dict[str, int]:
-    rows = db.execute(
-        select(
-            RecommendationRecord.candidate_name,
-            RecommendationRecord.candidate_org_title,
-            RecommendationRecord.recommender_name,
-            RecommendationRecord.recommender_org_title,
-        )
+def get_candidate_summary_by_record_id(db: Session, record_id: int) -> dict | None:
+    reference_record = db.scalar(
+        select(RecommendationRecord)
+        .options(selectinload(RecommendationRecord.batch))
+        .where(RecommendationRecord.id == record_id)
+    )
+    if not reference_record:
+        return None
+
+    related_records = db.scalars(
+        select(RecommendationRecord)
+        .options(selectinload(RecommendationRecord.batch))
+        .where(RecommendationRecord.candidate_name == reference_record.candidate_name)
+        .order_by(RecommendationRecord.id.desc())
     ).all()
-    unique_candidates = len({(row[0], row[1]) for row in rows})
-    unique_recommenders = len({(row[2], row[3]) for row in rows})
+    confirmations = {
+        item.candidate_name: item
+        for item in db.scalars(
+            select(CandidateSameNameConfirmation).where(
+                CandidateSameNameConfirmation.candidate_name == reference_record.candidate_name
+            )
+        ).all()
+    }
+    summaries = _aggregate_candidate_summaries(related_records, confirmations=confirmations)
+    for summary in summaries:
+        if (
+            summary["candidate_name"] == reference_record.candidate_name
+            and summary["candidate_org_title"] == reference_record.candidate_org_title
+        ):
+            return summary
+    return None
+
+
+def get_candidate_summary_stats(db: Session) -> dict:
+    records = db.scalars(select(RecommendationRecord)).all()
+    unique_candidates = len({(record.candidate_name, record.candidate_org_title) for record in records})
+    unique_recommenders = len({(record.recommender_name, record.recommender_org_title) for record in records})
+
+    quantitative_overview: list[dict[str, str | float | int | None]] = []
+    for field_name, label in QUANTITATIVE_OVERVIEW_FIELDS:
+        scores = [
+            score
+            for score in (_parse_quantitative_score(getattr(record, field_name)) for record in records)
+            if score is not None
+        ]
+        quantitative_overview.append(
+            {
+                "key": field_name,
+                "label": label,
+                "average": round(sum(scores) / len(scores), 1) if scores else None,
+                "score_count": len(scores),
+            }
+        )
+
     return {
         "unique_candidates": unique_candidates,
         "unique_recommenders": unique_recommenders,
+        "quantitative_overview": quantitative_overview,
         "metric_3": 0,
         "metric_4": 0,
     }

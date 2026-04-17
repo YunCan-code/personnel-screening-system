@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from io import BytesIO
+import unicodedata
 
 from openpyxl import Workbook
+from openpyxl.styles import Alignment
 
 from app.models import RecommendationRecord
 from app.schemas.recommendation import CandidateSummary
@@ -38,37 +40,27 @@ EXPORT_HEADERS = [
 ]
 
 CANDIDATE_SUMMARY_EXPORT_HEADERS = [
+    "序号",
     "被推荐人",
     "被推荐人单位与职务",
-    "同名待核实",
-    "该姓名关联的单位与职务",
     "储备类别",
     "推荐人数",
-    "推荐人名单",
-    "职业素养定性已评人数",
-    "职业素养定性明细",
-    "职业素养定量平均分",
-    "职业素养定量明细",
-    "专业能力定性已评人数",
-    "专业能力定性明细",
-    "专业能力定量平均分",
-    "专业能力定量明细",
-    "创新能力定性已评人数",
-    "创新能力定性明细",
-    "创新能力定量平均分",
-    "创新能力定量明细",
-    "管理能力定性已评人数",
-    "管理能力定性明细",
-    "管理能力定量平均分",
-    "管理能力定量明细",
-    "职称技能定性已评人数",
-    "职称技能定性明细",
-    "职称技能定量平均分",
-    "职称技能定量明细",
-    "岗位经历定性已评人数",
-    "岗位经历定性明细",
-    "岗位经历定量平均分",
-    "岗位经历定量明细",
+    "推荐人",
+    "推荐人单位与职务",
+    "职业素养定性汇总",
+    "职业素养均分",
+    "专业能力定性汇总",
+    "专业能力均分",
+    "创新能力定性汇总",
+    "创新能力均分",
+    "管理能力定性汇总",
+    "管理能力均分",
+    "职称技能定性汇总",
+    "职称技能均分",
+    "岗位经历定性汇总",
+    "岗位经历均分",
+    "记录人汇总",
+    "备注汇总",
 ]
 
 
@@ -123,6 +115,30 @@ def _quantitative_details_text(items: list) -> str:
     return "\n".join(f"{item.recommender_name}（{item.recommender_org_title}）：{item.score}" for item in items)
 
 
+def _display_width(value: object) -> int:
+    text = "" if value is None else str(value)
+    max_width = 0
+    for line in text.splitlines() or [""]:
+        line_width = 0
+        for char in line:
+            line_width += 2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1
+        max_width = max(max_width, line_width)
+    return max_width
+
+
+def _autosize_columns(worksheet, *, fixed_widths: dict[str, float] | None = None, max_width: float = 32) -> None:
+    fixed_widths = fixed_widths or {}
+    for column_cells in worksheet.columns:
+        column_letter = column_cells[0].column_letter
+        header = column_cells[0].value or ""
+        if header in fixed_widths:
+            worksheet.column_dimensions[column_letter].width = fixed_widths[header]
+            continue
+
+        width = max(_display_width(cell.value) for cell in column_cells) + 2
+        worksheet.column_dimensions[column_letter].width = min(max(width, 10), max_width)
+
+
 def build_candidate_summary_export_workbook(items: list[CandidateSummary]) -> bytes:
     workbook = Workbook()
     worksheet = workbook.active
@@ -132,39 +148,65 @@ def build_candidate_summary_export_workbook(items: list[CandidateSummary]) -> by
     for item in items:
         worksheet.append(
             [
+                item.summary_index,
                 item.candidate_name,
                 item.candidate_org_title,
-                "是" if item.same_name_conflict else "否",
-                "\n".join(item.same_name_org_titles),
                 "；".join(item.reserve_categories),
                 item.recommender_count,
-                "\n".join(f"{recommender.name}（{recommender.org_title}）" for recommender in item.recommenders),
-                item.prof.qualitative.filled_count,
+                "；".join(recommender.name for recommender in item.recommenders),
+                "；".join(recommender.org_title for recommender in item.recommenders),
                 _qualitative_details_text(item.prof.qualitative.items),
                 item.prof.quantitative.average,
-                _quantitative_details_text(item.prof.quantitative.items),
-                item.comp.qualitative.filled_count,
                 _qualitative_details_text(item.comp.qualitative.items),
                 item.comp.quantitative.average,
-                _quantitative_details_text(item.comp.quantitative.items),
-                item.innov.qualitative.filled_count,
                 _qualitative_details_text(item.innov.qualitative.items),
                 item.innov.quantitative.average,
-                _quantitative_details_text(item.innov.quantitative.items),
-                item.manage.qualitative.filled_count,
                 _qualitative_details_text(item.manage.qualitative.items),
                 item.manage.quantitative.average,
-                _quantitative_details_text(item.manage.quantitative.items),
-                item.title.qualitative.filled_count,
                 _qualitative_details_text(item.title.qualitative.items),
                 item.title.quantitative.average,
-                _quantitative_details_text(item.title.quantitative.items),
-                item.exp.qualitative.filled_count,
                 _qualitative_details_text(item.exp.qualitative.items),
                 item.exp.quantitative.average,
-                _quantitative_details_text(item.exp.quantitative.items),
+                "\n".join(item.recorder_names),
+                "\n".join(item.remarks),
             ]
         )
+
+    wrap_headers = {
+        "职业素养定性汇总",
+        "专业能力定性汇总",
+        "创新能力定性汇总",
+        "管理能力定性汇总",
+        "职称技能定性汇总",
+        "岗位经历定性汇总",
+        "备注汇总",
+    }
+    header_index_map = {cell.value: cell.column for cell in worksheet[1]}
+
+    for row in worksheet.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top")
+
+    for header in wrap_headers:
+        column_index = header_index_map.get(header)
+        if not column_index:
+            continue
+        for row in worksheet.iter_rows(min_row=2, min_col=column_index, max_col=column_index):
+            row[0].alignment = Alignment(vertical="top", wrap_text=True)
+
+    _autosize_columns(
+        worksheet,
+        fixed_widths={
+            "职业素养定性汇总": 36,
+            "专业能力定性汇总": 36,
+            "创新能力定性汇总": 36,
+            "管理能力定性汇总": 36,
+            "职称技能定性汇总": 36,
+            "岗位经历定性汇总": 36,
+            "备注汇总": 40,
+        },
+        max_width=28,
+    )
 
     buffer = BytesIO()
     workbook.save(buffer)

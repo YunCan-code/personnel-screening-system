@@ -19,7 +19,7 @@ const statusColor: Record<string, string> = {
 
 const statusLabel: Record<string, string> = {
   inserted: "已插入",
-  inserted_with_warning: "已插入（有警告）",
+  inserted_with_warning: "已插入（疑似重名）",
   exact_duplicate: "精确重复",
   failed: "处理失败",
   failed_row: "处理失败",
@@ -67,7 +67,7 @@ export default function BatchDetailPage() {
               <Statistic title="识别总行数" value={batch.total_rows} />
               <Statistic title="新增记录" value={batch.inserted_rows} />
               <Statistic title="精确重复" value={batch.exact_duplicate_rows} />
-              <Statistic title="疑似重复" value={batch.suspected_duplicate_rows} />
+              <Statistic title="疑似重名" value={batch.suspected_duplicate_rows} />
               <Statistic title="失败行" value={batch.failed_rows} />
             </div>
 
@@ -218,7 +218,7 @@ export default function BatchDetailPage() {
               dataIndex: "description",
               render: (_, item) =>
                 item.failure_reason ||
-                (item.exact_duplicate_record_id ? `重复于记录 #${item.exact_duplicate_record_id}` : item.suspected_match_ids?.length ? `疑似重复：${item.suspected_match_ids.join(", ")}` : "已入库"),
+                (item.exact_duplicate_record_id ? `重复于记录 #${item.exact_duplicate_record_id}` : item.suspected_match_ids?.length ? `疑似重名：${item.suspected_match_ids.join(", ")}` : "已入库"),
             },
           ]}
           expandable={{

@@ -3,6 +3,11 @@ export interface UploadResponse {
   status: string;
   duplicate_file: boolean;
   duplicate_of_batch_id?: number | null;
+  total_rows: number;
+  inserted_rows: number;
+  exact_duplicate_rows: number;
+  suspected_duplicate_rows: number;
+  failed_rows: number;
   message: string;
 }
 
@@ -128,6 +133,9 @@ export interface SummarySourceRecord {
   recommender_name: string;
   recommender_org_title: string;
   candidate_org_title: string;
+  recorder_name?: string | null;
+  recorded_at?: string | null;
+  remark?: string | null;
 }
 
 export interface SameNameRelatedSummary {
@@ -173,6 +181,9 @@ export interface CandidateSummary {
   reserve_categories: string[];
   recommender_count: number;
   recommenders: RecommenderBrief[];
+  recorder_names: string[];
+  recorded_at_values: string[];
+  remarks: string[];
   source_records: SummarySourceRecord[];
   prof: AbilitySummary;
   comp: AbilitySummary;
@@ -193,11 +204,58 @@ export interface CandidateSummaryListResponse {
   total: number;
 }
 
+export interface QuantitativeOverviewItem {
+  key: string;
+  label: string;
+  average?: number | null;
+  score_count: number;
+}
+
 export interface CandidateSummaryStatsResponse {
   unique_candidates: number;
   unique_recommenders: number;
+  quantitative_overview: QuantitativeOverviewItem[];
   metric_3: number;
   metric_4: number;
+}
+
+export type CandidateAiSummaryStatus = "not_generated" | "stale" | "ready" | "error";
+
+export interface CandidateAiAbilitySummary {
+  has_enough_text: boolean;
+  strengths: string;
+  risks: string;
+  conclusion: string;
+}
+
+export interface CandidateAiOverallSummary {
+  has_enough_text: boolean;
+  strengths: string;
+  risks: string;
+  recommendation: string;
+}
+
+export interface CandidateAiSummaryPayload {
+  prof: CandidateAiAbilitySummary;
+  comp: CandidateAiAbilitySummary;
+  innov: CandidateAiAbilitySummary;
+  manage: CandidateAiAbilitySummary;
+  title: CandidateAiAbilitySummary;
+  exp: CandidateAiAbilitySummary;
+  overall: CandidateAiOverallSummary;
+}
+
+export interface CandidateAiSummaryResponse {
+  status: CandidateAiSummaryStatus;
+  enabled: boolean;
+  candidate_name: string;
+  candidate_org_title: string;
+  latest_record_id: number;
+  is_stale: boolean;
+  generated_at?: string | null;
+  model_name?: string | null;
+  error_message?: string | null;
+  summary?: CandidateAiSummaryPayload | null;
 }
 
 export interface MutationResultResponse {

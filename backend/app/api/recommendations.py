@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import httpx
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -7,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
 from app.schemas.recommendation import (
+    CandidateAiSummaryResponse,
     CandidateSummary,
     CandidateSummaryListResponse,
     CandidateSummaryStatsResponse,
@@ -17,6 +20,7 @@ from app.schemas.recommendation import (
     RecommendationStatsResponse,
     UpdateCandidateOrgTitleRequest,
 )
+from app.services.ai_summary_service import generate_candidate_ai_summary, get_candidate_ai_summary
 from app.services.export_service import build_candidate_summary_export_workbook, build_export_workbook
 from app.services.import_service import (
     confirm_candidate_same_name,
@@ -145,6 +149,51 @@ def confirm_candidate_summary_same_name(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return MutationResultResponse(message="已确认该姓名对应多位不同人员")
+
+
+@router.get("/candidate-summaries/{record_id}/ai-summary", response_model=CandidateAiSummaryResponse)
+def get_candidate_summary_ai_summary(
+    record_id: int,
+    db: Session = Depends(get_db),
+) -> CandidateAiSummaryResponse:
+    try:
+        return get_candidate_ai_summary(db, record_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/candidate-summaries/{record_id}/ai-summary", response_model=CandidateAiSummaryResponse)
+def create_candidate_summary_ai_summary(
+    record_id: int,
+    db: Session = Depends(get_db),
+) -> CandidateAiSummaryResponse:
+    try:
+        return generate_candidate_ai_summary(db, record_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"AI 服务调用失败：{exc.response.status_code}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"生成 AI 总结失败：{exc}") from exc
+
+
+@router.post("/candidate-summaries/{record_id}/ai-summary/regenerate", response_model=CandidateAiSummaryResponse)
+def regenerate_candidate_summary_ai_summary(
+    record_id: int,
+    db: Session = Depends(get_db),
+) -> CandidateAiSummaryResponse:
+    try:
+        return generate_candidate_ai_summary(db, record_id, force=True)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"AI 服务调用失败：{exc.response.status_code}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"重新生成 AI 总结失败：{exc}") from exc
 
 
 @router.get("/export")
